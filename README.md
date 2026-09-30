@@ -1,130 +1,124 @@
-# Outlier Emergence Explorer
+<!-- personal-branch-readme: this file stays on this branch. scripts/merge_to_main.sh keeps it off main. -->
+# Track 2: Emergence & Quantization
 
-An interactive D3.js visualization of **when, where, and why activation outliers
-emerge while a language model trains, and how much INT8 quantization damage they
-cause.**
+Branch `dev/emergence-quant`. You own **when outliers appear and what they cost
+under INT8**, from the pilot and the full extraction run through Views A and E
+and the app shell.
 
-A few hidden dimensions inside trained transformers carry activations far
-larger than everything else. With per-tensor INT8 quantization, one such
-channel sets the scale for the whole tensor and crushes every other value into
-a handful of integer levels. Using the public [Pythia](https://github.com/EleutherAI/pythia)
-training checkpoints, this project shows
-
-- **when** outlier channels appear during training (step),
-- **where** they live (layer, channel),
-- **what triggers** them (which tokens), and
-- **how much** simulated W8A8 quantization error they cause,
-
-in five linked views. Everything is forward passes over released checkpoints;
-no training. The contribution is the linked exploration: prior work
-(LLM.int8(), He et al. 2024, Nrusimha et al. 2024, and others) reports these
-effects in static figures.
-
-| View | Shows |
-|---|---|
-| A · Emergence overview | Heatmap of outlier severity (kurtosis) by step × layer, with the W8A8/FP perplexity ratio underneath |
-| B · Channel × layer matrix | Per-channel max magnitude at one step; persistent residual outliers show up as stripes |
-| C · Channel trajectory | One channel's magnitude across training, per layer |
-| D · Token view | Probe text shaded by a channel's activation; which token types trigger it |
-| E · Quantization impact | Outlier severity vs. local W8A8 error for every layer and hook |
-
-Full plan: [`docs/outlier_emergence_explorer.md`](docs/outlier_emergence_explorer.md) ·
-Data formats: [`docs/data_contract.md`](docs/data_contract.md) ·
-How we work: [`CONTRIBUTING.md`](CONTRIBUTING.md)
-
----
-
-## Quick start
-
-Requires [uv](https://docs.astral.sh/uv/) and a modern browser.
+## 1. Set up your workspace
 
 ```bash
 git clone git@github.com:Vasudev08/LLMOutlierViewer.git
 cd LLMOutlierViewer
+git switch dev/emergence-quant             # this branch
 
-uv sync                      # numpy + dev tools only (enough for the frontend)
-uv run oee mock              # write a synthetic dataset to visualization/data/mock/
-uv run oee serve             # open http://localhost:8000
+uv sync --all-extras          # Python env incl. torch/transformers (~3 GB download once)
+uv run pytest -q              # should pass
+uv run oee mock               # synthetic dataset -> visualization/data/mock/ (~160 MB, 3 s)
+uv run oee serve              # http://localhost:8000
 ```
 
-To run extraction on real checkpoints (needs PyTorch; a CUDA GPU with ~16 GB
-is recommended):
+Check the GPU: `uv run python -c "import torch; print(torch.cuda.is_available())"`.
+No local GPU? Use Colab: `!git clone -b dev/emergence-quant <repo> && cd LLMOutlierViewer && pip install -e .[extract]`,
+then `!oee ...` instead of `uv run oee ...`.
 
-```bash
-uv sync --all-extras         # adds torch, transformers, datasets
-uv run oee probe             # build the probe set          -> data/probe/
-uv run oee pilot             # week-1 go/no-go on 3 steps   -> data/pilot/
-uv run oee run               # all 26 checkpoints           -> visualization/data/pythia-410m/
-uv run oee validate visualization/data/pythia-410m
-```
+For the frontend, keep `uv run oee serve` running and reload the browser.
+`window.__app.state.set({...})` in the browser console drives any view by hand.
+Use `--model pythia-14m` for every backend command while debugging (seconds per run).
 
-Then open `http://localhost:8000/?data=pythia-410m`.
-Use `--model pythia-14m` on any command for a seconds-long debugging run.
+**Daily:** `./scripts/sync_main.sh` to pull main in (keeps this README), commit, push.
+**Weekly (at least):** `./scripts/merge_to_main.sh` to open a PR into main.
+See `CONTRIBUTING.md` for why and for file ownership.
 
-### Commands
+**Read first:** `docs/outlier_emergence_explorer.md` (the plan) and
+`docs/data_contract.md` (every formula and file format you produce or consume).
 
-| Command | What it does |
-|---|---|
-| `uv run oee mock` | Synthetic dataset in the real format (full 410M size) |
-| `uv run oee validate [dir]` | Check a dataset against the data contract |
-| `uv run oee serve [--port N]` | Serve `visualization/` locally |
-| `uv run oee probe` | Build calibration + evaluation probe set |
-| `uv run oee pilot` | Go/no-go statistics on 3 checkpoints |
-| `uv run oee run` | Full extraction (resumable) |
-| `uv run pytest` | Tests |
-| `uv run ruff check . && uv run ruff format .` | Lint + format |
+## 2. What you own
 
----
-
-## Repository layout
-
-```
-docs/                     plan + data contract
-src/llmoutlierviewer/     Python pipeline (package; CLI entry point `oee`)
-tests/                    pytest
-visualization/            D3 v7 app: index.html, js/ (shared), js/views/ (one file per view)
-scripts/                  branch sync / merge helpers
-data/                     local scratch: probe set, pilot output, HF cache (git-ignored)
-```
-
-## How the pieces fit
-
-```
-Pythia checkpoint ──► hooks.run_pass ──► Collectors (stats, tokens, quant error, ppl)
-                                              │
-                                              ▼
-                         export.DatasetWriter ──► visualization/data/<dataset>/
-                                                          │   (format: docs/data_contract.md)
-                                                          ▼
-                              loader.js ──► state.js ◄──► views A–E (D3)
-```
-
-The Python side and the browser only share the files in
-`visualization/data/<dataset>/`. The mock dataset uses the same writer, so the
-views work identically on mock and real data.
-
-## Team and work split
-
-| | Track 1 · Channels & Tokens | Track 2 · Emergence & Quantization |
+| Area | Files | Delivers |
 |---|---|---|
-| Branch | `dev/channels-tokens` | `dev/emergence-quant` |
-| Backend | probe set, per-channel stats, token triggers | fake W8A8, local error, perplexity, pilot, full run |
-| Views | B, C, D | A, E, app shell + controls |
+| Pilot | `src/llmoutlierviewer/pilot.py` | go/no-go numbers + `data/pilot/<model>_tracked.json` |
+| Fake quantization | `src/llmoutlierviewer/quant.py` | `quantize`, `CalibrationCollector`, `QuantErrorCollector`, `fake_quantize_model` |
+| Perplexity | `src/llmoutlierviewer/perplexity.py` | `PerplexityCollector` (FP and W8A8) |
+| Full run | `src/llmoutlierviewer/run.py` | resumable 26-checkpoint extraction → `visualization/data/pythia-410m/` |
+| View A | `visualization/js/views/emergence.js` | kurtosis heatmap + ppl-ratio line |
+| View E | `visualization/js/views/quant_impact.js` | severity vs. error scatter |
+| App shell | `visualization/index.html`, `js/main.js` | layout, step slider, hook selector, toggles |
+| Tests | `tests/test_quant.py`, `tests/test_perplexity.py` | quantizer + errors vs. hand-computed results |
 
-Details are in each branch's `README.md` and in the plan's
-"Division of Work" section.
+Each stub file already has the exact spec in its docstring.
 
-## Notes
+## 3. What you exchange with Track 1
 
-- Quantization is **simulated** (fake quantization in FP32). It measures
-  accuracy effects only, not speed.
-- Channel indices are only comparable within one model/seed, and across layers
-  only for the residual-stream hooks (`qkv_in`, `mlp_up_in`).
-- Real datasets are git-ignored while in development. For the final
-  submission, commit the final dataset (~60 MB) or attach it to a GitHub
-  release.
+| You get | When | Used for |
+|---|---|---|
+| `StatsCollector` | **mid week 1** | the pilot |
+| `probe.npz` | end of week 1 | until then use random token ids or a quick pile-10k slice |
+| `TokenCollector`, `build_probe_text()` | end of week 2 | wiring into `run.py` |
 
-## References
+| You give | When |
+|---|---|
+| Pilot result, locked model size, tracked-channel list | end of week 1 |
+| Partial real dataset (`run.py --only stats`) | week 2 |
+| Full real dataset | week 3 |
+| Step slider / hook selector / layout | week 1 |
 
-See the reference list at the end of the [plan](docs/outlier_emergence_explorer.md#references).
-D3.js v7.9.0 is vendored under `visualization/vendor/` (ISC license).
+Until real data exists, build and test everything on `mock`.
+
+## 4. Week-by-week
+
+**Week 1**
+- [ ] `pilot.py` on `pythia-14m` with a placeholder max|x| collector, then with Track 1's `StatsCollector` on `pythia-410m` at steps 1000 / 10000 / 143000. Print max|x|, n_above_6 and kurtosis per hook; save a couple of quick plots.
+- [ ] Go / no-go meeting: lock the model; write the tracked-channel list.
+- [ ] `quantize()` and `CalibrationCollector`, with tests (e.g. values inside ±scale·127 round-trip with error ≤ scale/2; clipping beyond).
+- [ ] App shell: tidy layout, step slider label and play/animate button, hook selector.
+- [ ] View A skeleton on mock: heatmap with the shared `stepScale`.
+
+**Week 2**
+- [ ] `QuantErrorCollector` (w8a8, a8, w8; cache q(W) per module; float64 sums).
+      Test: on a random linear layer the three errors match a direct numpy computation.
+- [ ] `PerplexityCollector` + `fake_quantize_model()` (restore weights on exit! verify
+      FP perplexity is unchanged after the context manager).
+- [ ] `run.py`: calibration pass → main pass (all collectors) → W8A8 ppl pass; per-step
+      results cached in `data/runs/`, resumable; `--only stats|quant`; validate at the end.
+- [ ] View A: kurtosis heatmap (log color, legend), ppl-ratio line chart underneath on
+      the same x scale, click → `{step, layer}`, tooltips.
+
+**Week 3**
+- [ ] Full run on 410M (26 checkpoints; roughly an hour plus downloads, so run it overnight if needed).
+- [ ] Sanity-check vs. literature: emergence timing (~step 3000 per the 2025 paper),
+      residual hooks ≫ `mlp_down_in` (Nrusimha et al.), kurtosis rising (He et al.),
+      `rel_err_a8` tracking `max_over_median` while `rel_err_w8` stays flat. Write it down.
+- [ ] View E static: log x `max_over_median`, y `rel_err_w8a8`, color + shape per hook,
+      legend, tooltip with a8/w8 split.
+
+**Week 4**
+- [ ] View A: `brushX` → `stepRange`, highlight `state.highlighted` rows, selected-cell outline.
+- [ ] View E: `d3.transition` on step change (key points by `layer-hook`), `d3.brush` →
+      `state.set({highlighted})`.
+
+**Week 5–6**
+- [ ] Linking polish across all views (with Track 1), empty states, dark mode, layout.
+- [ ] Report: quantization methods & pipeline, Views A and E, interaction design, findings.
+- [ ] Stretch (pick one): per-token / SmoothQuant schemes in View E; deduplicated Pythia.
+
+## 5. Definition of done
+
+- `uv run oee run` produces a dataset that passes `uv run oee validate`, and can resume
+  after being killed mid-run.
+- Views work on both `?data=mock` and real data, for every hook.
+- Every mark has a tooltip; every color scale has a legend; colors come from `colors.js`.
+- Tests for the quantizer and the error/perplexity math.
+
+## 6. Pitfalls
+
+- Symmetric INT8 uses levels −127..127 (not −128); scale = absmax / 127.
+- Activation scales come from the **calibration** split only and are then fixed.
+  Eval values beyond them get clipped, which is part of the real error.
+- In `fake_quantize_model`, swap weights in place under `torch.no_grad()` and restore
+  the originals in a `finally:` block, or later passes will silently use quantized weights.
+- Step 0 cannot sit on a log axis. Always use `scales.stepScale` (ordinal).
+- Never draw the perplexity ratio on a second y-axis of the heatmap: it's a separate
+  small chart that shares the x scale.
+- Checkpoint downloads dominate runtime. `checkpoints.checkpoint(..., keep=True)` keeps
+  files if you expect to re-run (≈0.9 GB each for 410M).
