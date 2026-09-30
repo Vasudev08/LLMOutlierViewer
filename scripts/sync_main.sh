@@ -19,7 +19,7 @@ if git merge-base --is-ancestor origin/main HEAD; then
 fi
 
 # Merge without committing so README.md can be pinned to this branch's version.
-git merge --no-ff --no-commit origin/main || true
+git merge --no-ff --no-commit origin/main >/dev/null 2>&1 || true
 git checkout HEAD -- README.md 2>/dev/null || true
 
 conflicts=$(git diff --name-only --diff-filter=U)
