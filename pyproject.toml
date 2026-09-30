@@ -1,0 +1,46 @@
+[project]
+name = "llmoutlierviewer"
+version = "0.1.0"
+description = "Outlier Emergence Explorer: linked views of how activation outliers emerge during Pythia training and how they drive INT8 quantization error."
+readme = "README.md"
+authors = [
+    { name = "Saharsh Koganti", email = "saharshk11@gmail.com" },
+]
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=2.0",
+]
+
+[project.optional-dependencies]
+# Everything needed to run forward passes over Pythia checkpoints.
+# Not needed for frontend work or for generating mock data.
+extract = [
+    "torch>=2.6",
+    "transformers>=4.56",
+    "datasets>=3.0",
+    "huggingface_hub>=0.30",
+    "tqdm>=4.66",
+]
+
+[project.scripts]
+oee = "llmoutlierviewer.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+]
+
+[build-system]
+requires = ["uv_build>=0.12.19,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

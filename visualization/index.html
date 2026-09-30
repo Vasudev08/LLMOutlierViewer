@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Outlier Emergence Explorer</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="vendor/d3.v7.min.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div>
+      <h1>Outlier Emergence Explorer</h1>
+      <p class="subtitle" id="dataset-label">Loading…</p>
+    </div>
+    <!-- Global controls (one row, above all views). Owner: Track 2. -->
+    <div class="controls" id="controls">
+      <label>Hook
+        <select id="hook-select"></select>
+      </label>
+      <label class="step-control">Step <span id="step-label"></span>
+        <input type="range" id="step-slider" min="0" value="0">
+      </label>
+      <label><input type="checkbox" id="hide-pos0"> Hide position 0</label>
+    </div>
+  </header>
+
+  <main class="grid">
+    <section class="panel" id="view-emergence" style="grid-area: a">
+      <h2>A · Emergence overview</h2>
+      <div class="view-body"></div>
+    </section>
+    <section class="panel" id="view-matrix" style="grid-area: b">
+      <h2>B · Channel × layer</h2>
+      <div class="view-body"></div>
+    </section>
+    <section class="panel" id="view-trajectory" style="grid-area: c">
+      <h2>C · Channel trajectory</h2>
+      <div class="view-body"></div>
+    </section>
+    <section class="panel" id="view-tokens" style="grid-area: d">
+      <h2>D · Token view</h2>
+      <div class="view-body"></div>
+    </section>
+    <section class="panel" id="view-quant" style="grid-area: e">
+      <h2>E · Quantization impact</h2>
+      <div class="view-body"></div>
+    </section>
+  </main>
+
+  <div class="tooltip" id="tooltip" hidden></div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

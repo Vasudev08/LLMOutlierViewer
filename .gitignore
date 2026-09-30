@@ -1,0 +1,24 @@
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Data: large / regenerable. Recreate mock data with `uv run oee mock`.
+/data/
+/visualization/data/
+*.pt
+*.safetensors
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+*.swp

@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "dev/**"]
+  pull_request:
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv python install 3.12
+      - run: uv sync --python 3.12       # core + dev only; torch is not needed for tests
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest -q
+      - name: Mock dataset matches the contract
+        run: uv run oee mock --layers 4 --d-model 64 --out /tmp/mock
+
+  javascript:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Syntax-check ES modules
+        run: for f in $(find visualization/js -name '*.js'); do node --check "$f"; done
+
+  personal-readme-guard:
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Personal-branch README must not reach main
+        run: |
+          if grep -q "personal-branch-readme" README.md; then
+            echo "::error::This PR would replace main's README with a personal-branch README. Use scripts/merge_to_main.sh."
+            exit 1
+          fi
