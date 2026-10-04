@@ -1,0 +1,352 @@
+% Outlier Emergence Explorer -- Project Proposal (IEEE VIS / TVCG journal style)
+%
+% Template: IEEE VGTC TVCG journal-style LaTeX template, release 2026.06.26
+%   https://github.com/ieeevgtc/tvcg-journal-latex
+% Copy vgtc.cls and diamondrule.pdf from that repository into this directory
+% before building (they are git-ignored; only this file and the PDF are tracked).
+%
+% Build: latexmk -pdf proposal.tex   (from docs/proposal/)
+% Limit: 4 pages, not counting references.
+
+\documentclass[journal]{vgtc}
+
+\onlineid{0}
+\vgtccategory{Research}
+
+\title{Outlier Emergence Explorer: Linking Training Dynamics, Layers, Channels,
+  and Tokens to Quantization Error}
+
+\author{Saharsh Koganti and Vasudev Agarwal}
+
+\authorfooter{
+  %% insert punctuation at end of each item
+  \item Saharsh Koganti and Vasudev Agarwal are with \todo{university}.
+        E-mail: \todo{emails}.
+}
+
+\abstract{%
+  \todo{Write last (3--5 sentences).} A few hidden dimensions inside trained
+  transformers carry activations far larger than all others, and these
+  ``outlier features'' are a main reason language models are hard to quantize
+  to INT8. We propose an interactive visualization system, built on the public
+  Pythia training checkpoints, that shows when outliers appear during
+  training, which layers and channels they live in, which tokens trigger
+  them, and how much quantization error they cause, in one set of linked
+  views.%
+}
+
+\keywords{Visualization for machine learning, quantization, outlier
+  features, training dynamics, linked views.}
+
+% Not a real VIS submission: drop the manuscript note and copyright box.
+\renewcommand{\manuscriptnotetxt}{}
+\nocopyrightspace
+
+\graphicspath{{figs/}{figures/}{./}}
+
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{amsmath}
+\usepackage{mathptmx}
+
+\setlist{nosep, leftmargin=*}
+
+% Outline notes. Remove (or redefine to nothing) before submission.
+\newcommand{\todo}[1]{\textcolor{red!70!black}{\textbf{TODO:} #1}}
+
+\begin{document}
+
+% ---------------------------------------------------------------------------
+% Guideline: What is the domain? Why this domain?
+\firstsection{Research Background and Motivation}
+
+\maketitle
+
+\paragraph{Domain.}
+\begin{itemize}
+  \item Visualization for machine learning: inspecting the internals of
+        transformer language models during training.
+  \item Phenomenon: a few hidden dimensions (``outlier features'') carry
+        activations far larger than the rest~\cite{dettmers2022llmint8}.
+  \item Why it matters: per-tensor INT8 quantization uses one scale set by the
+        largest value. Worked example: most values in $\pm 1$, one channel at
+        60 $\Rightarrow$ step $60/127 \approx 0.47$ $\Rightarrow$ nearly every
+        value lands in 5 integer levels.
+\end{itemize}
+
+\paragraph{Why this domain.}
+\begin{itemize}
+  \item Quantization is a key route to cheaper LLM inference; outliers are a
+        main obstacle.
+  \item Pythia~\cite{biderman2023pythia} releases 154 public training
+        checkpoints, so emergence can be studied with forward passes only
+        (no training).
+  \item Prior findings are scattered across static figures, each answering
+        one slice of the question; no tool links them.
+  \item \todo{One or two sentences on our personal motivation (shared interest
+        in model compression).}
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{Design Requirements}
+
+\subsection{Target Users}
+\begin{itemize}
+  \item ML researchers working on quantization / compression.
+  \item Interpretability researchers studying training dynamics.
+  \item Students and practitioners learning why LLM quantization is hard.
+  \item \todo{Decide primary vs.\ secondary users.}
+\end{itemize}
+
+\subsection{Understanding User Needs}
+% Guideline: How do you interact with target users?
+\begin{itemize}
+  \item \todo{Describe how we gather requirements: e.g., informal interviews
+        with ML students/researchers in the department, literature review of
+        the questions prior papers ask, pilot sessions with an early
+        prototype.}
+  \item Literature as a proxy for user questions: the four driving questions
+        below come from gaps between existing papers.
+\end{itemize}
+
+\subsection{Driving Questions}
+\begin{enumerate}[label=Q\arabic*.]
+  \item \emph{When} do outlier channels appear during training---suddenly or
+        gradually?
+  \item \emph{Where} do they live: the same few channels in every layer, or
+        different ones per layer?
+  \item \emph{What triggers} them: position 0, punctuation, newlines,
+        frequent words?
+  \item \emph{How much damage}: does INT8 error grow with outliers, and in
+        which layers first?
+\end{enumerate}
+
+\subsection{Design Requirements}
+\begin{enumerate}[label=R\arabic*.]
+  \item Overview of outlier severity across training step $\times$ layer.
+  \item Drill down from step $\rightarrow$ layer $\rightarrow$ channel
+        $\rightarrow$ token with coordinated, linked views.
+  \item Connect activation statistics to (simulated) quantization error.
+  \item Separate position effects from token effects (``hide position~0'').
+  \item Prevent misleading comparisons: only residual-stream hooks share
+        channel coordinates across layers; the UI must say so.
+  \item Stay responsive in the browser with $\sim$1024 channels $\times$ 24
+        layers $\times$ 26 steps.
+  \item \todo{Trim / merge to fit page budget.}
+\end{enumerate}
+
+\subsection{Data}
+\begin{itemize}
+  \item \textbf{Models:} Pythia-410M (24 layers, hidden 1024) main;
+        14M/160M for debugging; 1B/1.4B fallback.
+  \item \textbf{Checkpoints:} 26 of 154, dense in the reported emergence
+        window (steps 1000--10000).
+  \item \textbf{Probe text:} \texttt{NeelNanda/pile-10k} (Pythia's training
+        distribution); 64 calibration + 192 evaluation sequences of 512
+        tokens, random offsets, no BOS.
+  \item \textbf{Hook points:} inputs to the 4 linear layers per block
+        (\texttt{qkv\_in}, \texttt{attn\_out\_in}, \texttt{mlp\_up\_in},
+        \texttt{mlp\_down\_in}).
+  \item \textbf{Derived attributes:} per-channel max$|x|$, RMS, max excl.\
+        position~0; per-tensor kurtosis, max/median ratio, count $>6$; token
+        triggers for 16 tracked channels; W8A8 / A8 / W8 local relative
+        error; FP vs.\ W8A8 perplexity ratio.
+  \item \todo{Data abstraction table (attribute, type, cardinality) in
+        Munzner's terms.}
+\end{itemize}
+
+\subsection{Visualization Tasks}
+\begin{itemize}
+  \item T1 (Q1): Identify the step at which kurtosis rises, per layer and hook.
+  \item T2 (Q2): Locate persistent outlier channels across layers (stripes).
+  \item T3 (Q2): Compare a channel's magnitude trajectory across layers.
+  \item T4 (Q3): Discover which tokens / token categories activate a channel,
+        and how this changes over training.
+  \item T5 (Q4): Correlate outlier severity with A8 vs.\ W8 error.
+  \item \todo{Map tasks to views A--E; optionally use the Brehmer--Munzner
+        task typology.}
+  \item \todo{Low-fidelity sketch of the five-view layout (figure; VIS style
+        allows only a teaser figure on page 1).}
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{Related Work}
+
+\subsection{Existing Research and Systems}
+\begin{itemize}
+  \item Outlier features and INT8: LLM.int8()~\cite{dettmers2022llmint8};
+        SmoothQuant~\cite{xiao2023smoothquant}.
+  \item Emergence in Pythia training: He et al.~\cite{he2024outlier};
+        Nrusimha et al.~\cite{nrusimha2024mitigating}.
+  \item Token frequency: BERT outliers~\cite{kovaleva2021bert,
+        puccetti2022outlier}; Pythia outliers favor frequent
+        tokens~\cite{macocco2025outlier}.
+  \item Related mechanisms: massive activations~\cite{sun2024massive},
+        attention sinks~\cite{xiao2024attention}, quantizable
+        transformers~\cite{bondarenko2023quantizable}.
+  \item Visualization system: Compress and Compare~\cite{boggust2025compress}
+        shows activation distributions for compressed \emph{fully trained}
+        models.
+  \item \todo{Add 1--2 general ML-vis / linked-view references.}
+\end{itemize}
+
+\subsection{Potential Novelty}
+\begin{itemize}
+  \item Not the discovery that outliers emerge---prior work already shows
+        this, which gives us known answers to validate against.
+  \item Contribution: one interactive tool linking training step
+        $\rightarrow$ layer $\rightarrow$ channel $\rightarrow$ token
+        $\rightarrow$ quantization error.
+  \item Vs.\ Compress and Compare: adds the training-time axis and
+        channel-to-token links.
+  \item Explicitly not: a new quantization method, a speedup claim
+        (quantization is simulated), or a training project.
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{Development Plan}
+
+\subsection{Task Assignments}
+Two tracks, each a full vertical slice (backend extraction + D3.js views),
+built in parallel against a shared data contract and a mock dataset
+(\cref{tab:tracks}). Joint: week-1 go/no-go, introduction and related work,
+final demo.
+
+\begin{table*}[tb]
+  \caption{Division of work between the two tracks.}
+  \label{tab:tracks}
+  \small
+  \begin{tabularx}{\linewidth}{@{}lXX@{}}
+    \toprule
+     & \textbf{Track 1: Channels \& Tokens} & \textbf{Track 2: Emergence \& Quantization} \\
+    \midrule
+    Owner      & \todo{name} & \todo{name} \\
+    Backend    & Probe set; per-channel statistics; tracked channels and token triggers
+               & Fake W8A8 quantization and local error; perplexity; pilot; full resumable run \\
+    Views      & B channel$\times$layer matrix; C channel trajectory; D token view
+               & A emergence heatmap + ppl ratio; E quantization scatter; app shell and controls \\
+    Validation & Token-frequency findings~\cite{macocco2025outlier}
+               & Emergence timing and layer pattern~\cite{he2024outlier,nrusimha2024mitigating} \\
+    \bottomrule
+  \end{tabularx}
+\end{table*}
+
+\subsection{Timeline}
+\Cref{tab:timeline} lists weekly milestones. \todo{Replace week numbers with
+calendar dates.}
+
+\begin{table}[tb]
+  \caption{Timeline. Both tracks work in parallel and merge weekly.}
+  \label{tab:timeline}
+  \small
+  \begin{tabularx}{\columnwidth}{@{}lX@{}}
+    \toprule
+    \textbf{Week} & \textbf{Milestone} \\
+    \midrule
+    1 & Pilot on Pythia-14M $\rightarrow$ 410M; go/no-go; lock model size and
+        tracked channels; view skeletons on mock data \\
+    2 & Token triggers, quantization error, perplexity; first real (partial)
+        dataset loads in the app \\
+    3 & Full 26-checkpoint run; sanity checks against published findings;
+        Views C and E (static) \\
+    4 & View D; brushing and transitions; all five views linked on real data \\
+    5 & Interaction polish, legends, performance; buffer for re-runs;
+        stretch goals \\
+    6 & Report and demo \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{itemize}
+  \item Fallback if time runs short: drop second model size, then View E
+        animation, then View C small multiples.
+  \item \todo{Mention top risks + mitigations in one or two lines (weak
+        outliers at 410M $\rightarrow$ 1B/1.4B).}
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{Reflection on Using AI}
+\begin{itemize}
+  \item \todo{Which AI tools each member used, and for what (e.g., drafting
+        this outline).}
+  \item \todo{What worked, what needed correction, how outputs were verified.}
+  \item \todo{Reference uploaded interaction logs.}
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+% References are inline (no .bib file to track). VIS style: sorted
+% alphabetically by first author's last name, abbrv-doi formatting.
+% TODO: add DOIs where available.
+\begin{thebibliography}{10}
+
+\bibitem{biderman2023pythia}
+S.~Biderman, H.~Schoelkopf, Q.~Anthony, et~al.
+\newblock Pythia: A suite for analyzing large language models across training
+  and scaling.
+\newblock In \emph{Proc.\ ICML}, 2023. arXiv:2304.01373.
+
+\bibitem{boggust2025compress}
+A.~Boggust et~al.
+\newblock Compress and Compare: Interactively evaluating efficiency and
+  behavior across {ML} model compression experiments.
+\newblock \emph{IEEE Transactions on Visualization and Computer Graphics},
+  2025. arXiv:2408.03274.
+
+\bibitem{bondarenko2023quantizable}
+Y.~Bondarenko, M.~Nagel, and T.~Blankevoort.
+\newblock Quantizable transformers: Removing outliers by helping attention
+  heads do nothing.
+\newblock In \emph{Proc.\ NeurIPS}, 2023.
+
+\bibitem{dettmers2022llmint8}
+T.~Dettmers, M.~Lewis, Y.~Belkada, and L.~Zettlemoyer.
+\newblock {LLM.int8()}: 8-bit matrix multiplication for transformers at scale.
+\newblock In \emph{Proc.\ NeurIPS}, 2022. arXiv:2208.07339.
+
+\bibitem{he2024outlier}
+B.~He et~al.
+\newblock Understanding and minimising outlier features in transformer
+  training.
+\newblock In \emph{Proc.\ NeurIPS}, 2024. arXiv:2405.19279.
+
+\bibitem{kovaleva2021bert}
+O.~Kovaleva et~al.
+\newblock {BERT} busters: Outlier dimensions that disrupt transformers.
+\newblock In \emph{Findings of ACL}, 2021. arXiv:2105.06990.
+
+\bibitem{macocco2025outlier}
+I.~Macocco, N.~Graichen, G.~Boleda, and M.~Baroni.
+\newblock Not a nuisance but a useful heuristic: Outlier dimensions favor
+  frequent tokens in language models.
+\newblock arXiv:2503.21718, 2025.
+
+\bibitem{nrusimha2024mitigating}
+A.~Nrusimha et~al.
+\newblock Mitigating the impact of outlier channels for language model
+  quantization with activation regularization.
+\newblock arXiv:2404.03605, 2024.
+
+\bibitem{puccetti2022outlier}
+G.~Puccetti et~al.
+\newblock Outlier dimensions that disrupt transformers are driven by frequency.
+\newblock In \emph{Findings of EMNLP}, 2022. arXiv:2205.11380.
+
+\bibitem{sun2024massive}
+M.~Sun, X.~Chen, J.~Z. Kolter, and Z.~Liu.
+\newblock Massive activations in large language models.
+\newblock In \emph{Proc.\ COLM}, 2024.
+
+\bibitem{xiao2023smoothquant}
+G.~Xiao et~al.
+\newblock {SmoothQuant}: Accurate and efficient post-training quantization for
+  large language models.
+\newblock In \emph{Proc.\ ICML}, 2023. arXiv:2211.10438.
+
+\bibitem{xiao2024attention}
+G.~Xiao et~al.
+\newblock Efficient streaming language models with attention sinks.
+\newblock In \emph{Proc.\ ICLR}, 2024. arXiv:2309.17453.
+
+\end{thebibliography}
+
+\end{document}
