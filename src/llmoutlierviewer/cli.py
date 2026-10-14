@@ -42,6 +42,7 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--steps", type=int, nargs="+", default=list(config.STEPS))
     s.add_argument("--batch-size", type=int, default=8)
     s.add_argument("--keep-checkpoints", action="store_true")
+    s.add_argument("--only", choices=["stats", "quant"], help="produce only one track's data")
 
     a = p.parse_args(argv)
 
@@ -89,7 +90,7 @@ def main(argv: list[str] | None = None) -> None:
     elif a.cmd == "run":
         from .run import run_all
 
-        run_all(a.model, tuple(a.steps), a.batch_size, a.keep_checkpoints)
+        run_all(a.model, tuple(a.steps), a.batch_size, a.keep_checkpoints, a.only)
 
 
 if __name__ == "__main__":
