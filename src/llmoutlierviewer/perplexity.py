@@ -8,12 +8,28 @@ separate pass inside quant.fake_quantize_model(). LM head and embeddings stay FP
 
 from __future__ import annotations
 
+import math
+
 from .hooks import Collector
 
 
 class PerplexityCollector(Collector):
+    def __init__(self) -> None:
+        self._nll = 0.0  # float64 sum of per-token negative log-likelihoods
+        self._count = 0
+
     def end_batch(self, batch, outputs) -> None:
-        raise NotImplementedError
+        import torch.nn.functional as F
+
+        logits = outputs.logits[:, :-1].float()  # position t predicts token t + 1
+        targets = batch.input_ids[:, 1:]
+        nll = F.cross_entropy(
+            logits.reshape(-1, logits.shape[-1]), targets.reshape(-1), reduction="none"
+        )
+        self._nll += float(nll.double().sum())
+        self._count += targets.numel()
 
     def result(self) -> float:
-        raise NotImplementedError
+        if self._count == 0:
+            raise ValueError("no batches observed")
+        return math.exp(self._nll / self._count)
