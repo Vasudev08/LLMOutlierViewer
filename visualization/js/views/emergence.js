@@ -38,6 +38,45 @@ export function createEmergenceView(el, { data, state }) {
   const selection = root.append("rect").attr("class", "selection").attr("fill", "none")
     .attr("stroke", "var(--accent)").attr("stroke-width", 2).style("pointer-events", "none");
 
+  // Highlight rows brushed in View E (layers of the current hook), drawn above the cells.
+  const marks = root.append("g").style("pointer-events", "none");
+
+  // Brush over the heatmap: drag = stepRange; click = select a cell; hover = tooltip.
+  // The brush overlay is on top, so it dispatches cell hover/click itself.
+  let cellData = new Map();
+  const cellAt = (e) => {
+    const [px, py] = d3.pointer(e, heat.node());
+    if (px < 0 || px > innerW || py < 0 || py > HEAT_H) return null;
+    const layer = Math.min(data.nLayers - 1, Math.floor(py / (HEAT_H / data.nLayers)));
+    return cellData.get(`${stepAtX(px)}-${layer}`) ?? null;
+  };
+  const brush = d3.brushX().extent([[0, 0], [innerW, HEAT_H]])
+    .on("end", (e) => {
+      if (!e.sourceEvent) return; // programmatic move (state -> brush)
+      if (!e.selection) {
+        // a plain click (no drag): select the cell under the pointer and clear the range
+        const c = cellAt(e.sourceEvent);
+        state.set(c ? { step: c.step, layer: c.layer, stepRange: null } : { stepRange: null });
+        return;
+      }
+      const inside = data.steps.filter((st) => {
+        const cx = stepCenter(x, st);
+        return cx >= e.selection[0] && cx <= e.selection[1];
+      });
+      state.set({ stepRange: inside.length ? [inside[0], inside[inside.length - 1]] : null });
+    });
+  const brushG = root.append("g").attr("class", "brush").call(brush);
+  brushG.select(".overlay").style("cursor", "crosshair")
+    .on("mousemove.tip", (e) => {
+      const c = cellAt(e);
+      if (!c) return hideTooltip();
+      showTooltip(e, `step ${formatStep(c.step)} · layer ${c.layer}<br>${state.get().hook}` +
+        `<br>kurtosis ${c.k.toFixed(1)}`);
+    })
+    .on("mouseleave.tip", hideTooltip);
+  brushG.select(".selection").attr("fill", "var(--accent)").attr("fill-opacity", 0.15)
+    .attr("stroke", "var(--accent)");
+
   // y axis: layer index (every few layers so it stays legible)
   const everyN = Math.max(1, Math.ceil(data.nLayers / 8));
   root.append("g").attr("class", "axis")
@@ -110,11 +149,8 @@ export function createEmergenceView(el, { data, state }) {
       .attr("width", x.bandwidth())
       .attr("height", y.bandwidth())
       .attr("fill", (c) => (c.k > 0 ? color(c.k) : "var(--neutral-mark)"))
-      .style("cursor", "pointer")
-      .on("mousemove", (e, c) =>
-        showTooltip(e, `step ${formatStep(c.step)} · layer ${c.layer}<br>${hook}<br>kurtosis ${c.k.toFixed(1)}`))
-      .on("mouseleave", hideTooltip)
-      .on("click", (_, c) => state.set({ step: c.step, layer: c.layer }));
+      .style("pointer-events", "none");
+    cellData = new Map(cells.map((c) => [`${c.step}-${c.layer}`, c]));
 
     drawLegend(color, lo, hi);
   }
@@ -158,7 +194,30 @@ export function createEmergenceView(el, { data, state }) {
       drawHeatmap(s.hook);
     }
     drawSelection(s);
+    drawHighlights(s);
+    syncBrush(s);
   }
+
+  function drawHighlights(s) {
+    const rows = [...new Set(s.highlighted.filter((h) => h.hook === s.hook).map((h) => h.layer))];
+    marks.selectAll("rect").data(rows, (l) => l).join("rect")
+      .attr("x", -2).attr("width", innerW + 4)
+      .attr("y", (l) => y(l) - 1).attr("height", y.bandwidth() + 2)
+      .attr("fill", "none").attr("stroke", "var(--text-primary)")
+      .attr("stroke-width", 1.2).attr("stroke-dasharray", "4 2");
+  }
+
+  // Keep the brush rectangle in step with state.stepRange (e.g. set from the console or reset).
+  function syncBrush(s) {
+    const want = s.stepRange
+      ? [x(s.stepRange[0]), x(s.stepRange[1]) + x.bandwidth()]
+      : null;
+    const cur = d3.brushSelection(brushG.node());
+    const same = (!want && !cur) || (want && cur && Math.abs(want[0] - cur[0]) < 1 &&
+      Math.abs(want[1] - cur[1]) < 1);
+    if (!same) brushG.call(brush.move, want);
+  }
+
   render(state.get());
   state.subscribe(render);
 }
