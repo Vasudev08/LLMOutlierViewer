@@ -92,3 +92,9 @@ h1 { font-size: 20px; margin: 0; }
   border: 1px solid var(--border); border-radius: 6px;
   padding: 6px 8px; font-size: 12px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.15);
 }
+
+.controls button {
+  font: inherit; color: var(--text-primary); background: var(--surface-1);
+  border: 1px solid var(--border); border-radius: 6px; padding: 3px 10px; cursor: pointer;
+}
+.controls button:hover { border-color: var(--accent); }

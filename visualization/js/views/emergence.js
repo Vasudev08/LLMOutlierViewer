@@ -4,16 +4,160 @@
 // small line chart of ppl_ratio (its own y-axis; never a dual axis on the heatmap).
 // Interactions: click cell -> state.set({step, layer}); brushX -> state.set({stepRange}).
 // Highlight rows listed in state.highlighted (from View E).
-import { placeholder } from "./_placeholder.js";
+import { magnitudeScale } from "../colors.js";
+import { stepScale, stepAxis, stepCenter, formatStep } from "../scales.js";
+import { showTooltip, hideTooltip } from "../tooltip.js";
+
+const W = 900;
+const M = { top: 8, right: 84, bottom: 4, left: 40 };
+const HEAT_H = 230;
+const LINE_H = 80;
+const LINE_GAP = 26; // room for the heatmap's x-axis labels
+const AXIS_H = 22;
 
 export function createEmergenceView(el, { data, state }) {
+  const innerW = W - M.left - M.right;
+  const totalH = M.top + HEAT_H + LINE_GAP + LINE_H + AXIS_H + M.bottom;
+
+  const svg = d3
+    .select(el)
+    .selectAll("svg")
+    .data([0])
+    .join("svg")
+    .attr("viewBox", `0 0 ${W} ${totalH}`)
+    .attr("width", "100%")
+    .style("max-width", `${W}px`)
+    .style("display", "block");
+  svg.selectAll("*").remove();
+
+  const x = stepScale(data.steps, [0, innerW]);
+  const y = d3.scaleBand().domain(d3.range(data.nLayers)).range([0, HEAT_H]).paddingInner(0.06);
+
+  const root = svg.append("g").attr("transform", `translate(${M.left},${M.top})`);
+  const heat = root.append("g");
+  const selection = root.append("rect").attr("class", "selection").attr("fill", "none")
+    .attr("stroke", "var(--accent)").attr("stroke-width", 2).style("pointer-events", "none");
+
+  // y axis: layer index (every few layers so it stays legible)
+  const everyN = Math.max(1, Math.ceil(data.nLayers / 8));
+  root.append("g").attr("class", "axis")
+    .call(d3.axisLeft(y).tickValues(d3.range(0, data.nLayers, everyN)).tickSizeOuter(0));
+  root.append("text").attr("class", "axis").attr("transform", "rotate(-90)")
+    .attr("x", -HEAT_H / 2).attr("y", -30).attr("text-anchor", "middle")
+    .style("fill", "var(--text-secondary)").style("font-size", "11px").text("layer");
+
+  // x axis under the heatmap
+  root.append("g").attr("class", "axis").attr("transform", `translate(0,${HEAT_H})`).call(stepAxis(x));
+
+  // --- ppl ratio line chart, sharing x
+  const lineTop = HEAT_H + LINE_GAP;
+  const line = root.append("g").attr("transform", `translate(0,${lineTop})`);
+  const ratios = data.steps.map((s) => data.summaryAt(s).ppl_ratio);
+  const defined = ratios.filter((r) => r != null);
+  const yr = d3.scaleLinear()
+    .domain([1, Math.max(1.05, d3.max(defined) ?? 1.05)]).nice().range([LINE_H, 0]);
+  line.append("g").attr("class", "axis").call(d3.axisLeft(yr).ticks(3).tickSizeOuter(0));
+  line.append("g").attr("class", "gridline")
+    .call(d3.axisLeft(yr).ticks(3).tickSize(-innerW).tickFormat(""))
+    .select(".domain").remove();
+  line.append("path")
+    .attr("fill", "none").attr("stroke", "var(--accent)").attr("stroke-width", 1.75)
+    .attr("d", d3.line()
+      .defined((_, i) => ratios[i] != null)
+      .x((_, i) => stepCenter(x, data.steps[i]))
+      .y((_, i) => yr(ratios[i]))(data.steps));
+  line.append("text").attr("x", innerW + 8).attr("y", LINE_H / 2).attr("dy", "0.35em")
+    .style("fill", "var(--text-secondary)").style("font-size", "11px").text("W8A8 / FP ppl");
+  const marker = line.append("circle").attr("r", 4).attr("fill", "var(--accent)")
+    .style("display", "none");
+  line.append("g").attr("class", "axis").attr("transform", `translate(0,${LINE_H})`).call(stepAxis(x));
+
+  // Hover/click layer for the line chart: nearest step by band.
+  line.append("rect").attr("width", innerW).attr("height", LINE_H).attr("fill", "transparent")
+    .on("mousemove", (e) => {
+      const step = stepAtX(d3.pointer(e)[0]);
+      const r = data.summaryAt(step).ppl_ratio;
+      showTooltip(e, `step ${formatStep(step)}<br>W8A8/FP ppl: ${r?.toFixed(3) ?? "n/a"}`);
+    })
+    .on("mouseleave", hideTooltip)
+    .on("click", (e) => state.set({ step: stepAtX(d3.pointer(e)[0]) }));
+
+  function stepAtX(px) {
+    const i = Math.min(data.steps.length - 1, Math.max(0, Math.floor(px / (innerW / data.steps.length))));
+    return data.steps[i];
+  }
+
+  // --- color legend (right of the heatmap), rebuilt when the hook (hence the domain) changes
+  const legend = root.append("g").attr("transform", `translate(${innerW + 14},0)`);
+  const defs = svg.append("defs");
+
+  function drawHeatmap(hook) {
+    const cells = [];
+    for (const step of data.steps) {
+      for (let layer = 0; layer < data.nLayers; layer++) {
+        cells.push({ step, layer, k: data.summary(step, layer, hook).kurtosis });
+      }
+    }
+    const vals = cells.map((c) => c.k).filter((v) => v > 0);
+    const [lo, hi] = d3.extent(vals);
+    const color = magnitudeScale([lo, hi > lo ? hi : lo * 10]);
+
+    heat.selectAll("rect")
+      .data(cells, (c) => `${c.step}-${c.layer}`)
+      .join("rect")
+      .attr("x", (c) => x(c.step))
+      .attr("y", (c) => y(c.layer))
+      .attr("width", x.bandwidth())
+      .attr("height", y.bandwidth())
+      .attr("fill", (c) => (c.k > 0 ? color(c.k) : "var(--neutral-mark)"))
+      .style("cursor", "pointer")
+      .on("mousemove", (e, c) =>
+        showTooltip(e, `step ${formatStep(c.step)} · layer ${c.layer}<br>${hook}<br>kurtosis ${c.k.toFixed(1)}`))
+      .on("mouseleave", hideTooltip)
+      .on("click", (_, c) => state.set({ step: c.step, layer: c.layer }));
+
+    drawLegend(color, lo, hi);
+  }
+
+  function drawLegend(color, lo, hi) {
+    legend.selectAll("*").remove();
+    defs.selectAll("*").remove();
+    const gh = HEAT_H, gw = 12;
+    const grad = defs.append("linearGradient").attr("id", "kurt-grad")
+      .attr("x1", 0).attr("y1", 1).attr("x2", 0).attr("y2", 0);
+    const stops = 16;
+    for (let i = 0; i <= stops; i++) {
+      const t = i / stops;
+      grad.append("stop").attr("offset", t).attr("stop-color", color(lo * Math.pow(hi / lo, t)));
+    }
+    legend.append("rect").attr("width", gw).attr("height", gh).attr("fill", "url(#kurt-grad)");
+    const ys = d3.scaleLog().domain([lo, hi]).range([gh, 0]);
+    legend.append("g").attr("class", "axis").attr("transform", `translate(${gw},0)`)
+      .call(d3.axisRight(ys).ticks(4, "~g").tickSizeOuter(0));
+    legend.append("text").attr("y", -1).style("fill", "var(--text-secondary)")
+      .style("font-size", "11px").text("kurtosis");
+  }
+
+  function drawSelection(s) {
+    if (s.layer == null || !data.steps.includes(s.step)) {
+      selection.style("display", "none");
+      return;
+    }
+    selection.style("display", null)
+      .attr("x", x(s.step) - 1).attr("y", y(s.layer) - 1)
+      .attr("width", x.bandwidth() + 2).attr("height", y.bandwidth() + 2);
+    const r = data.summaryAt(s.step).ppl_ratio;
+    if (r == null) marker.style("display", "none");
+    else marker.style("display", null).attr("cx", stepCenter(x, s.step)).attr("cy", yr(r));
+  }
+
+  let lastHook = null;
   function render(s) {
-    const k = data.steps.map((step) => data.summary(step, s.layer, s.hook).kurtosis);
-    placeholder(el, [
-      `TODO View A — hook=${s.hook}, selected step=${s.step}, layer=${s.layer}`,
-      `kurtosis over steps at layer ${s.layer}: ${k.map((v) => v.toFixed(1)).join(" ")}`,
-      `ppl_ratio at step ${s.step}: ${data.summaryAt(s.step).ppl_ratio?.toFixed(3)}`,
-    ]);
+    if (s.hook !== lastHook) {
+      lastHook = s.hook;
+      drawHeatmap(s.hook);
+    }
+    drawSelection(s);
   }
   render(state.get());
   state.subscribe(render);
