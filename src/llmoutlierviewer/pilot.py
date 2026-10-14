@@ -129,7 +129,8 @@ def run_pilot(model_key: str, steps: tuple[int, ...], batch_size: int = 8) -> No
 
 def print_report(model_key, steps, results) -> None:
     print(
-        f"\n{model_key}: worst layer per hook (max |x| / #channels > {OUTLIER_THRESHOLD:g} / kurtosis)"
+        f"\n{model_key}: worst layer per hook "
+        f"(max |x| / #channels > {OUTLIER_THRESHOLD:g} / kurtosis)"
     )
     print(f"{'step':>7}  {'hook':<12} {'max|x|':>9} {'n>6 (L)':>9} {'kurtosis':>9}  layer")
     for step, res in zip(steps, results, strict=True):
