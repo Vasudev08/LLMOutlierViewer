@@ -22,18 +22,44 @@ from __future__ import annotations
 
 from .hooks import Collector
 
+QMAX = 127  # symmetric INT8 uses levels -127..127 (not -128)
+_TINY = 1e-12  # keeps an all-zero tensor/row from producing 0/0
+
 
 def quantize(v, scale):
-    raise NotImplementedError
+    """Fake-quantize `v`: clamp(round(v / scale), -127, 127) * scale.
+
+    `scale` is a float or a tensor broadcastable against `v` (e.g. [out, 1] for
+    per-output-channel weight scales).
+    """
+    import torch
+
+    scale = torch.as_tensor(scale, dtype=v.dtype, device=v.device).clamp_min(_TINY)
+    return torch.clamp(torch.round(v / scale), -QMAX, QMAX) * scale
+
+
+def weight_scales(weight):
+    """Per-output-channel scales max_j |W[o, j]| / 127, shape [out, 1]."""
+    return weight.abs().amax(dim=1, keepdim=True) / QMAX
+
+
+def quantize_weight(weight):
+    return quantize(weight, weight_scales(weight))
 
 
 class CalibrationCollector(Collector):
+    """Running max|x| per (layer, hook) over the calibration split."""
+
+    def __init__(self) -> None:
+        self._max: dict[tuple[int, str], float] = {}
+
     def observe(self, layer, hook, module, x) -> None:
-        raise NotImplementedError
+        key = (layer, hook.name)
+        self._max[key] = max(self._max.get(key, 0.0), float(x.abs().max()))
 
     def result(self) -> dict[tuple[int, str], float]:
         """{(layer, hook_name): act_scale}"""
-        raise NotImplementedError
+        return {k: m / QMAX for k, m in self._max.items()}
 
 
 class QuantErrorCollector(Collector):
