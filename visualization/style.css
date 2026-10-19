@@ -109,3 +109,5 @@ h1 { font-size: 20px; margin: 0; }
 .matrix-threshold { font-family: var(--mono); color: var(--text-primary); min-width: 3ch; }
 .matrix-count { color: var(--text-muted); }
 .matrix-note { font-size: 12px; color: var(--text-muted); margin: 0 0 4px; }
+/* Axis titles (View B for now; Views A and E may adopt it later). */
+.axis-title { fill: var(--text-primary); font-size: 13px; font-weight: 600; }

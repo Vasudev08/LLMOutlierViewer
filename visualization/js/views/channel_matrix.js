@@ -12,7 +12,7 @@ import { formatStep } from "../scales.js";
 import { showTooltip, hideTooltip } from "../tooltip.js";
 
 const W = 560;
-const M = { top: 6, right: 64, bottom: 30, left: 58 };
+const M = { top: 6, right: 64, bottom: 36, left: 66 };
 const PLOT_H = 390;
 const H = M.top + PLOT_H + M.bottom;
 const MAX_ROWS = 64;
@@ -66,8 +66,10 @@ export function createChannelMatrixView(el, { data, state }) {
   const everyN = Math.max(1, Math.ceil(data.nLayers / 12));
   g.append("g").attr("class", "axis").attr("transform", `translate(0,${PLOT_H})`)
     .call(d3.axisBottom(x).tickValues(d3.range(0, data.nLayers, everyN)).tickSizeOuter(0));
-  g.append("text").attr("x", innerW / 2).attr("y", PLOT_H + 27).attr("text-anchor", "middle")
-    .style("fill", "var(--text-secondary)").style("font-size", "11px").text("layer");
+  g.append("text").attr("class", "axis-title").attr("x", innerW / 2).attr("y", PLOT_H + 32)
+    .attr("text-anchor", "middle").text("Layer");
+  g.append("text").attr("class", "axis-title").attr("transform", "rotate(-90)")
+    .attr("x", -PLOT_H / 2).attr("y", -52).attr("text-anchor", "middle").text("Channel");
 
   const labels = g.append("g").attr("class", "matrix-labels");
   const empty = g.append("text").attr("x", innerW / 2).attr("y", PLOT_H / 2)
@@ -212,8 +214,7 @@ export function createChannelMatrixView(el, { data, state }) {
     const ys = d3.scaleLog().domain([lo, hi]).range([14 + gh, 14]);
     legend.append("g").attr("class", "axis").attr("transform", `translate(${gw},0)`)
       .call(d3.axisRight(ys).ticks(4, "~g").tickSizeOuter(0));
-    legend.append("text").attr("y", 6).style("fill", "var(--text-secondary)")
-      .style("font-size", "11px").text("max |x|");
+    legend.append("text").attr("class", "axis-title").attr("y", 6).text("Max |x|");
     if (stat === "max_abs_nopos0") {
       legend.append("text").attr("y", 28 + gh).style("fill", "var(--text-muted)")
         .style("font-size", "11px").text("pos ≥ 1");
