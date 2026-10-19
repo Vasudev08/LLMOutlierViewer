@@ -65,6 +65,27 @@ function wireControls(data, state) {
   const slider = d3.select("#step-slider").attr("max", data.steps.length - 1);
   slider.on("input", (e) => state.set({ step: data.steps[+e.target.value] }));
 
+  // Play: advance one checkpoint every PLAY_MS; stops at the end or on the next click.
+  const PLAY_MS = 600;
+  const playBtn = d3.select("#play-btn");
+  let timer = null;
+  const stopPlaying = () => {
+    if (timer) clearInterval(timer);
+    timer = null;
+    playBtn.text("▶ Play");
+  };
+  playBtn.on("click", () => {
+    if (timer) return stopPlaying();
+    if (state.get().step === data.steps[data.steps.length - 1]) state.set({ step: data.steps[0] });
+    playBtn.text("⏸ Pause");
+    timer = setInterval(() => {
+      const i = data.stepIndex(state.get().step);
+      if (i >= data.steps.length - 1) return stopPlaying();
+      state.set({ step: data.steps[i + 1] });
+    }, PLAY_MS);
+  });
+  slider.on("pointerdown", stopPlaying);
+
   d3.select("#hide-pos0").on("change", (e) => state.set({ hidePos0: e.target.checked }));
 
   const sync = (s) => {
