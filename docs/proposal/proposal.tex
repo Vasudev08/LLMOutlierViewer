@@ -1,0 +1,599 @@
+% Outlier Emergence Explorer -- Project Proposal (IEEE VIS / TVCG journal style)
+%
+% Template: IEEE VGTC TVCG journal-style LaTeX template, release 2026.06.26
+%   https://github.com/ieeevgtc/tvcg-journal-latex
+% Copy vgtc.cls and diamondrule.pdf from that repository into this directory
+% before building (they are git-ignored; only this file, mockup.png, and the
+% PDF are tracked).
+%
+% Build: latexmk -pdf proposal.tex   (from docs/proposal/)
+% Limit: 4 pages, not counting references.
+
+\documentclass[journal]{vgtc}
+
+\onlineid{0}
+\vgtccategory{Research}
+
+\title{Outlier Emergence Explorer: Linking Training Dynamics, Layers, Channels,
+  and Tokens to Quantization Error}
+
+\author{Saharsh Koganti and Vasudev Agarwal}
+
+\abstract{%
+  A few hidden dimensions inside trained transformer language models carry
+  activations that are orders of magnitude larger than the rest. These
+  \emph{outlier features} are a main reason large language models (LLMs) are
+  hard to quantize to 8-bit integers: one extreme channel sets the
+  quantization scale for an entire tensor and erases the precision of every
+  other value. Prior work has documented that outliers emerge during
+  training, live in the residual stream, and favor frequent tokens, but each
+  finding is a static figure that answers one slice of the question. We
+  propose the Outlier Emergence Explorer, an interactive D3.js system built on
+  the public Pythia training checkpoints. Five coordinated views let a user
+  move from training step to layer, channel, and triggering token, and see
+  the simulated INT8 quantization error that the outliers cause at each
+  level.%
+}
+
+\keywords{Visualization for machine learning, quantization, outlier
+  features, training dynamics, coordinated multiple views.}
+
+% Not a real VIS submission: drop the manuscript note and copyright box.
+\renewcommand{\manuscriptnotetxt}{}
+\nocopyrightspace
+
+% No author footer (class project). In journal mode vgtc.cls always prints the
+% footer list from \maketitle, so swallow that one \footnotetext call.
+\let\origfootnotetext\footnotetext
+\newcommand{\nofootnotetext}[2][]{}
+\let\origmaketitle\maketitle
+\renewcommand{\maketitle}{%
+  \let\footnotetext\nofootnotetext
+  \origmaketitle
+  \let\footnotetext\origfootnotetext}
+
+\graphicspath{{figs/}{figures/}{./}}
+
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{amsmath}
+\usepackage{mathptmx}
+
+\setlist{nosep, leftmargin=*}
+
+\begin{document}
+
+% ---------------------------------------------------------------------------
+\firstsection{Research Background and Motivation}
+
+\maketitle
+
+\paragraph{Domain.}
+Our domain is visualization for machine learning, specifically the internal
+activations of transformer LLMs and how they change over training. Modern
+LLMs are expensive to serve, and \emph{quantization}, storing weights and
+activations as 8-bit integers (INT8) instead of 16-bit floats, is one of the
+most widely used ways to cut their memory and inference cost. Quantization
+works well when values in a tensor have similar magnitudes. Trained LLMs
+break this assumption: a small number of hidden channels carry activations
+far larger than all others~\cite{dettmers2022llmint8}.
+
+The effect is easy to state. Per-tensor symmetric INT8 quantization maps a
+tensor to the integers $[-127, 127]$ with a single scale set by the largest
+absolute value. Suppose most activations lie within $\pm 1$ but one channel
+reaches 60. The step size becomes $60/127 \approx 0.47$, so every ordinary
+value rounds to one of only five levels, $\{-2,\dots,2\}$. One channel ruins
+the precision of every other channel in the tensor. This is why INT8
+quantization of large models degrades sharply unless outliers are handled
+separately~\cite{dettmers2022llmint8, xiao2023smoothquant}.
+
+\paragraph{Why this domain.}
+Three properties make this domain a good fit for a visualization project.
+First, the question is inherently multi-scale. An outlier is a property of
+one channel, in one layer, at one point in training, triggered by particular
+tokens, with consequences for the whole model's error. Understanding it means
+moving between these levels, which is what coordinated views are good at.
+Second, the data is public and cheap to produce. The Pythia
+suite~\cite{biderman2023pythia} releases 154 intermediate checkpoints for
+every model size, so outlier emergence can be studied with forward passes
+alone, with no training, on a single 16\,GB GPU. Third, the phenomenon is
+well documented but not explorable. Prior work establishes \emph{that}
+outliers emerge~\cite{he2024outlier, nrusimha2024mitigating,
+macocco2025outlier}, yet each paper shows a few static plots for a few chosen
+layers and steps. A reader cannot ask a follow-up question. Both of us are
+interested in model compression, and this project lets us study it through
+its root cause rather than through yet another compression method.
+
+% ---------------------------------------------------------------------------
+\section{Design Requirements}
+
+% Placed early so it lands at the top of page 2 (VIS style allows only a
+% teaser figure on page 1).
+\begin{figure*}[tb]
+  \centering
+  \includegraphics[width=\linewidth, alt={Mockup of the five linked views.
+    A: heatmap of kurtosis by training step and layer, with a perplexity
+    ratio line below. E: scatter plot of outlier severity against W8A8 error.
+    B: channel by layer matrix with horizontal stripes. C: one channel's
+    magnitude over training for several layers. D: probe text with tokens
+    shaded by activation, and a bar chart of trigger shares by token
+    type.}]{mockup}
+  \caption{Interface mockup of the five linked views, with illustrative data
+  (not results). Selecting a cell in the emergence overview (A) sets the step
+  and layer for every other view. Clicking a stripe in the channel $\times$
+  layer matrix (B) sets the channel for the trajectory (C) and the token view
+  (D). The quantization impact view (E) relates outlier severity to INT8
+  error. Colors and details will change in the final system.}
+  \label{fig:mockup}
+\end{figure*}
+
+\subsection{Target Users}
+We design for three groups, each of which brings a different question.
+\begin{itemize}
+  \item \textbf{ML engineers deploying quantized LLMs} (primary): ``Which
+        layers and hook points will break INT8, and why?''
+  \item \textbf{Training and interpretability researchers}: ``When and where
+        do outliers emerge, and what do they respond to?''
+  \item \textbf{Students and instructors}: ``Why does one large value ruin
+        the quantization scale?''
+\end{itemize}
+All three are comfortable with transformer terminology (layer, residual
+stream, token) but should not need to write code or run models to explore
+the data.
+
+\subsection{Understanding User Needs}
+We gather requirements from three sources. (1)~\emph{The literature as a
+record of user questions.} The papers we build on each ask, and partially
+answer, a question our users share: whether outliers exist and where
+(LLM.int8()~\cite{dettmers2022llmint8}), when they emerge in training (He et
+al.~\cite{he2024outlier}, Nrusimha et al.~\cite{nrusimha2024mitigating}),
+and which tokens trigger them (Puccetti et al.~\cite{puccetti2022outlier},
+Macocco et al.~\cite{macocco2025outlier}). We treat the gaps between these
+answers as unmet needs. (2)~\emph{A week-1 pilot.} Before building views on
+real data, we run our pipeline on three Pythia-410M checkpoints to confirm
+that the effect is strong enough to be worth showing, and that our numbers
+match published results. (3)~\emph{Early feedback from users.} Rather than
+wait for a working prototype, we discussed the planned tool during the
+proposal stage with lab mates and the faculty advisor of one of the authors,
+all of whom work on machine learning. We wanted to learn what the tool might
+be used for and what it could let researchers do. Their feedback had four
+main points:
+\begin{itemize}
+  \item It would help identify \emph{which training steps may need
+        intervention}, i.e., where outliers start forming. This supports R1.
+  \item It would show \emph{which layers need per-token rather than
+        per-tensor scaling}. This supports R4, and makes a stronger case for
+        our stretch goal of adding per-token quantization to the comparison
+        (\cref{sec:plan}).
+  \item It would make it easier to see \emph{which tokens are responsible
+        for outliers}. This supports R3.
+  \item The consensus was that the tool's main value is
+        \emph{observational clarity}. The main drawback is that it does not
+        explain the \emph{causes} of outliers or suggest \emph{solutions}.
+\end{itemize}
+We accept this limitation and make it part of our scope. The tool shows
+when, where, and on which tokens outliers form, and what they cost. Users can
+then form hypotheses about causes and fixes, but testing them, for example
+by changing training, is outside the tool. We say this in the interface and
+in our report rather than suggest that a correlation, such as between
+outlier severity and error in View E, explains the cause.
+
+\subsection{Design Requirements}
+\begin{enumerate}[label=\textbf{R\arabic*}]
+  \item \textbf{Show emergence.} Reveal when outliers appear during training,
+        and whether suddenly or gradually.
+  \item \textbf{Show location.} Reveal which layers and channels hold
+        outliers, and whether the same channels persist across layers.
+  \item \textbf{Show triggers.} Reveal which tokens excite an outlier
+        channel, and separate position effects (the first token of a
+        sequence) from token effects.
+  \item \textbf{Show the cost.} Link outlier severity to INT8 error, both per
+        layer and end-to-end, and separate activation error from weight
+        error.
+  \item \textbf{Link every level.} One selection updates step, layer,
+        channel, and token views together.
+  \item \textbf{Stay honest and fast.} Remain responsive with $\sim$24k cells
+        per view, and flag comparisons that are not meaningful (see
+        \cref{sec:data}).
+\end{enumerate}
+
+\subsection{Data}
+\label{sec:data}
+\paragraph{Source.}
+We use Pythia-410M (24 layers, hidden size 1024) as the main
+model~\cite{biderman2023pythia}, with Pythia-14M and 160M for fast debugging
+and Pythia-1B/1.4B as a fallback if outliers are too weak at 410M. From the
+154 public checkpoints we select 26: all 11 log-spaced early steps (0 to
+512), 8 dense steps in the window where prior work reports emergence (1000
+to 10000), and 7 sparse later steps up to the final step 143000. As probe
+text we use \texttt{NeelNanda/pile-10k}, a sample of the Pile, which is
+Pythia's own training distribution. We draw 64 calibration and 192
+evaluation sequences of 512 tokens each ($\approx$98k evaluation tokens).
+Each sequence starts at a random offset inside a different document, without
+a beginning-of-sequence token, so common tokens such as newlines and commas
+occur both at position~0 and mid-sequence. This lets us separate position
+from token effects (R3).
+
+\paragraph{Measurements.}
+We attach forward hooks to the inputs of the four linear layers in every
+transformer block, since these inputs are what gets quantized:
+\texttt{qkv\_in}, \texttt{attn\_out\_in}, \texttt{mlp\_up\_in}, and
+\texttt{mlp\_down\_in}. Because Pythia applies attention and MLP in
+parallel, \texttt{qkv\_in} and \texttt{mlp\_up\_in} are both LayerNorm
+outputs of the same residual stream. Only these two hooks share one channel
+coordinate system across layers. Channel 218 in layer 3 of
+\texttt{mlp\_down\_in} has nothing to do with channel 218 in layer 7. The
+interface must say so instead of drawing misleading cross-layer patterns
+(R6). The other two hooks serve as a control, since prior work predicts few
+outliers there~\cite{nrusimha2024mitigating}.
+
+For every (checkpoint, layer, hook) we compute per-channel statistics and
+scalar summaries. For a fixed list of 16 tracked outlier channels we also
+record token-level triggers. Finally, we simulate W8A8 quantization in
+PyTorch: weights per output channel, activations per tensor with a scale
+calibrated on the calibration split. For each linear layer we compute the
+relative output error with both operands quantized (W8A8), with only
+activations quantized (A8), and with only weights quantized (W8). If
+outliers are the cause of the damage, A8 error should track outlier severity
+while W8 error stays flat. A separate pass quantizes every block and reports
+the ratio of W8A8 to full-precision perplexity. We use a ratio because early
+checkpoints have poor perplexity regardless of quantization.
+\Cref{tab:data} summarizes the resulting data abstraction.
+
+\begin{table}[tb]
+  \caption{Data abstraction. Items are keyed by checkpoint step $s$ (26,
+  ordered), layer $\ell$ (24, ordered), hook $h$ (4, categorical), and
+  channel $c$ (1024 or 4096, categorical).}
+  \label{tab:data}
+  \small
+  \begin{tabularx}{\columnwidth}{@{}lXl@{}}
+    \toprule
+    \textbf{Key} & \textbf{Attributes} & \textbf{Type} \\
+    \midrule
+    $(s,\ell,h,c)$ & max$|x|$, RMS, max$|x|$ excluding position 0 & quant. \\
+    $(s,\ell,h)$   & kurtosis; max/median channel ratio; \#channels with
+                     max$|x|>6$; W8A8, A8, W8 relative error & quant. \\
+    $(s)$          & W8A8 / FP perplexity ratio & quant. \\
+    $(s,\ell,h,c)$ & for 16 tracked channels: top-20 triggering tokens;
+                     mean $|x|$ per token category; signed activation on
+                     1024 display tokens & mixed \\
+    token          & text, position, category (position 0, newline,
+                     punctuation, frequent, other) & categ. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Kurtosis follows He et al.~\cite{he2024outlier}: with $r_c$ the RMS of
+channel $c$, $\kappa = \mathrm{mean}_c(r_c^4) / \mathrm{mean}_c(r_c^2)^2$,
+which is near 1 when channels have similar scale and large when a few
+dominate. The threshold of 6 follows LLM.int8()~\cite{dettmers2022llmint8}.
+The Python pipeline writes the data as per-hook binary arrays and per-step
+JSON files under a fixed data contract. The browser loads only the hook being
+viewed ($\approx$8\,MB) and prefetches token data around the current step.
+
+\subsection{Visualization Tasks}
+\Cref{tab:tasks} lists our five tasks, each tied to a requirement, an
+abstract action from Brehmer and Munzner's typology~\cite{brehmer2013typology},
+and the view that supports it.
+
+\begin{table}[tb]
+  \caption{Visualization tasks, their abstract actions, and the supporting
+  views.}
+  \label{tab:tasks}
+  \small
+  \begin{tabularx}{\columnwidth}{@{}lXll@{}}
+    \toprule
+    & \textbf{Task} & \textbf{Action} & \textbf{View} \\
+    \midrule
+    T1 & Find when kurtosis rises, per layer and hook (R1)
+       & locate, identify & A \\
+    T2 & Find outlier channels that persist across layers (R2)
+       & locate, compare & B \\
+    T3 & Follow one channel's growth over training (R1, R2)
+       & identify, compare & C \\
+    T4 & Find which tokens trigger a channel, and how that changes (R3)
+       & explore, summarize & D \\
+    T5 & Relate outlier severity to A8 and W8 error (R4)
+       & compare, summarize & E \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\paragraph{Views.}
+\Cref{fig:mockup} shows a mockup of the interface.
+\textbf{(A) Emergence overview} is a heatmap with training step on $x$,
+layer on $y$, and log-scaled kurtosis as color. Directly below it, sharing
+the $x$-axis, a small line chart shows the perplexity ratio. Users brush a
+step range or click a cell to select a (step, layer).
+\textbf{(B) Channel $\times$ layer matrix} shows, at the selected step, one
+row per channel and one column per layer, colored by maximum magnitude.
+Residual-stream outliers that persist across layers appear as horizontal
+stripes. Rows are filtered by a threshold and sorted by peak value, and the
+roughly 24k cells are drawn on a canvas for speed.
+\textbf{(C) Channel trajectory} plots the selected channel's maximum
+magnitude over training, one line per layer. The selected layer is drawn in
+an accent color and the rest in gray, with a reference line at 6.
+\textbf{(D) Token view} shades the display text by the channel's signed
+activation (diverging color). Beside it, a bar chart shows mean activation
+per token category and a list shows the top triggering tokens. Scrubbing the
+step shows a channel starting to respond to specific tokens, and a
+``hide position~0'' toggle removes the first-token effect.
+\textbf{(E) Quantization impact} is a scatter plot with one point per
+(layer, hook), outlier severity on $x$ and W8A8 error on $y$. Hook is
+encoded by both color and shape for colorblind safety. Points animate as the
+step changes, and brushing highlights the same layers in A and B.
+
+All views read from and write to one shared state (step, step range, layer,
+hook, channel, toggles). No view talks directly to another, so clicking a
+cell in A re-targets B through E (R5). Magnitudes use one log-scaled
+single-hue color ramp in every view, and all step axes share one ordinal
+scale, so the views read as one system. Views B--D are restricted to the two
+residual-stream hooks and say so when another hook is selected (R6).
+
+% Floats for the Development Plan, placed early so they land before the
+% references.
+\begin{table*}[tb]
+  \caption{Division of work between the two tracks.}
+  \label{tab:tracks}
+  \small
+  \begin{tabularx}{\linewidth}{@{}lXX@{}}
+    \toprule
+     & \textbf{Track 1: Channels \& Tokens} & \textbf{Track 2: Emergence \& Quantization} \\
+    \midrule
+    Owner      & Vasudev & Saharsh \\
+    Backend    & Probe set; per-channel statistics; tracked channels and token triggers
+               & Simulated W8A8 quantization and local error; perplexity; pilot; full resumable run \\
+    Views      & B channel$\times$layer matrix; C channel trajectory; D token view
+               & A emergence heatmap + ppl ratio; E quantization scatter; app shell and controls \\
+    Validation & Token-frequency findings~\cite{puccetti2022outlier, macocco2025outlier}
+               & Emergence timing and layer pattern~\cite{he2024outlier,nrusimha2024mitigating} \\
+    Report     & Probe set and statistics; views B--D; token findings
+               & Quantization and pipeline; views A and E; interaction design \\
+    \bottomrule
+  \end{tabularx}
+\end{table*}
+
+\begin{table}[tb]
+  \caption{Timeline. Both tracks work in parallel and merge weekly.}
+  \label{tab:timeline}
+  \small
+  \begin{tabularx}{\columnwidth}{@{}lX@{}}
+    \toprule
+    \textbf{Week} & \textbf{Milestone} \\
+    \midrule
+    1 & Pilot on Pythia-14M, then 410M; go/no-go; lock model size and
+        tracked channels; view skeletons on mock data \\
+    2 & Token triggers, quantization error, perplexity; first real (partial)
+        dataset loads in the app \\
+    3 & Full 26-checkpoint run; sanity checks against published findings;
+        Views C and E (static) \\
+    4 & View D; brushing and transitions; all five views linked on real
+        data; follow-up feedback session with the same lab \\
+    5 & Polish from feedback: legends, empty states,
+        performance; buffer for re-runs; stretch goals \\
+    6 & Final report and demo \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+% ---------------------------------------------------------------------------
+\section{Related Work}
+
+\subsection{Existing Research and Systems}
+\paragraph{Outlier features and quantization.}
+Dettmers et al.~\cite{dettmers2022llmint8} identified systematic outlier
+features (magnitude above 6) in large transformers and showed that they make
+naive INT8 inference fail. Their fix is mixed-precision decomposition, which
+keeps outlier dimensions in 16-bit. SmoothQuant~\cite{xiao2023smoothquant}
+instead moves the difficulty from activations into weights with a
+per-channel rescaling. Both treat outliers as a property of fully trained
+models.
+
+\paragraph{Outliers over training.}
+He et al.~\cite{he2024outlier} measure outlier features with kurtosis and
+track them across Pythia checkpoints, studying which design choices cause
+them. Nrusimha et al.~\cite{nrusimha2024mitigating} show that outlier
+channels develop early in training and appear in layers that read from the
+residual stream, but not in the MLP down-projection input. Bondarenko et
+al.~\cite{bondarenko2023quantizable} link outliers to attention heads that
+learn to ``do nothing.'' Sun et al.~\cite{sun2024massive} describe massive
+activations that act like fixed biases, and Xiao et
+al.~\cite{xiao2024attention} show that models dump attention on the first
+tokens (attention sinks).
+
+\paragraph{Outliers and tokens.}
+Kovaleva et al.~\cite{kovaleva2021bert} found that disabling a few outlier
+dimensions in BERT collapses performance. Puccetti et
+al.~\cite{puccetti2022outlier} tied those dimensions to token frequency in
+the pre-training data. Most recently, Macocco et
+al.~\cite{macocco2025outlier} tracked outlier dimensions across Pythia
+checkpoints and showed that they help the model predict frequent tokens.
+
+\paragraph{Visualization systems.}
+Hohman et al.~\cite{hohman2019visual} survey visual analytics for deep
+learning. LSTMVis~\cite{strobelt2018lstmvis} pioneered shading text by
+hidden-state activations to find what a unit responds to, the idea behind
+our token view. DeepEyes~\cite{pezzotti2018deepeyes} shows how a network's
+internal representations evolve during training, though for small
+convolutional networks trained by the user. The closest system to ours is
+Compress and Compare~\cite{boggust2025compress}, which helps practitioners
+compare compressed model variants, including per-layer activation
+distributions. It works with fixed, fully trained models, however, so it
+does not show how those distributions formed or which inputs drive
+individual channels. Our design builds on established coordinated
+multiple-view practice~\cite{roberts2007cmv}.
+
+\subsection{Potential Novelty}
+We do not claim to discover that outliers emerge; the work above already
+shows this. Our contribution is the \emph{linked exploration}: to our
+knowledge, no existing tool lets a user move from training step to layer, to
+channel, to triggering token, and connect each level to quantization error,
+in one interface. Compared with Compress and Compare, we add the
+training-time axis and the channel-to-token link. Compared with the
+outlier papers, we replace a handful of chosen figures with the full
+(step, layer, hook, channel) space, so users can ask follow-up questions.
+The published results are also an advantage: they give us known answers
+against which to validate our pipeline. Our system is not a new
+quantization method, and because quantization is simulated, we make no claims
+about inference speed. As our early feedback stressed, it is an
+observational tool: it shows where problems are, not what causes them or how
+to fix them.
+
+% ---------------------------------------------------------------------------
+\section{Development Plan}
+\label{sec:plan}
+
+\subsection{Task Assignments}
+We split the work into two tracks of equal size, each a full vertical slice
+from backend extraction to D3.js views (\cref{tab:tracks}). Track 1 has
+three views but less orchestration. Track 2 has two views but also owns the
+app shell and the long full-dataset runs. Both tracks build against a
+shared data contract and a synthetic mock dataset in the real format, so
+neither waits for the other. We decide jointly on the week-1 go/no-go,
+write the introduction and related work together, and give the final demo
+together.
+
+\subsection{Timeline}
+\Cref{tab:timeline} lists the weekly milestones. Both tracks merge into the
+main branch at least once a week.
+
+\paragraph{Risks.}
+The main risk is that outliers are too weak at 410M to be worth showing; the
+week-1 pilot tests this, and Pythia-1.4B still fits our GPU. A smoke test on
+Pythia-14M already showed \texttt{qkv\_in} values above 20 at the final
+checkpoint. If time runs short, we first drop the second model size, then
+View E's animation (keeping the static scatter). Stretch goals include
+comparing random seeds with PolyPythias, comparing per-token and
+SmoothQuant-style schemes in View E, and relating outlier timing to
+attention sinks.
+
+% ---------------------------------------------------------------------------
+\section{Reflection on Using AI}
+We used an AI assistant (Claude, through Claude Code) for three kinds of
+work: scaffolding the repository, the data contract, and the shared code;
+summarizing related papers and drafting the project plan; and drafting the
+proposal slides and the structure and first draft of this report.
+AI sped up scaffolding and
+drafting the most. Its main risk is producing claims that sound right but are
+wrong, especially citations, numbers, and details of a model's architecture.
+We reduce that risk in three ways. We check every citation and quoted result
+against the original paper. We use the pilot to reproduce known published
+results before trusting our pipeline. And we unit-test the numeric code
+(statistics, fake quantization) against hand-computed NumPy values. The AI
+also caught design problems we had missed, such as the fact that channel
+indices are comparable across layers for only two of the four hook points,
+but we verified each such claim ourselves before adopting it. Following the
+course policy, each member who used AI uploads their interaction logs and a
+personal reflection.
+
+% ---------------------------------------------------------------------------
+% References are inline (no .bib file to track). VIS style: sorted
+% alphabetically by first author's last name, abbrv-doi formatting.
+\begin{thebibliography}{10}
+
+\bibitem{biderman2023pythia}
+S.~Biderman, H.~Schoelkopf, Q.~Anthony, et~al.
+\newblock Pythia: A suite for analyzing large language models across training
+  and scaling.
+\newblock In \emph{Proc.\ ICML}, 2023. arXiv:2304.01373.
+
+\bibitem{boggust2025compress}
+A.~Boggust et~al.
+\newblock Compress and Compare: Interactively evaluating efficiency and
+  behavior across {ML} model compression experiments.
+\newblock \emph{IEEE Transactions on Visualization and Computer Graphics},
+  2025. arXiv:2408.03274.
+
+\bibitem{bondarenko2023quantizable}
+Y.~Bondarenko, M.~Nagel, and T.~Blankevoort.
+\newblock Quantizable transformers: Removing outliers by helping attention
+  heads do nothing.
+\newblock In \emph{Proc.\ NeurIPS}, 2023.
+
+\bibitem{brehmer2013typology}
+M.~Brehmer and T.~Munzner.
+\newblock A multi-level typology of abstract visualization tasks.
+\newblock \emph{IEEE Transactions on Visualization and Computer Graphics},
+  19(12):2376--2385, 2013.
+
+\bibitem{dettmers2022llmint8}
+T.~Dettmers, M.~Lewis, Y.~Belkada, and L.~Zettlemoyer.
+\newblock {LLM.int8()}: 8-bit matrix multiplication for transformers at scale.
+\newblock In \emph{Proc.\ NeurIPS}, 2022. arXiv:2208.07339.
+
+\bibitem{he2024outlier}
+B.~He et~al.
+\newblock Understanding and minimising outlier features in transformer
+  training.
+\newblock In \emph{Proc.\ NeurIPS}, 2024. arXiv:2405.19279.
+
+\bibitem{hohman2019visual}
+F.~Hohman, M.~Kahng, R.~Pienta, and D.~H. Chau.
+\newblock Visual analytics in deep learning: An interrogative survey for the
+  next frontiers.
+\newblock \emph{IEEE Transactions on Visualization and Computer Graphics},
+  25(8):2674--2693, 2019.
+
+\bibitem{kovaleva2021bert}
+O.~Kovaleva et~al.
+\newblock {BERT} busters: Outlier dimensions that disrupt transformers.
+\newblock In \emph{Findings of ACL}, 2021. arXiv:2105.06990.
+
+\bibitem{macocco2025outlier}
+I.~Macocco, N.~Graichen, G.~Boleda, and M.~Baroni.
+\newblock Not a nuisance but a useful heuristic: Outlier dimensions favor
+  frequent tokens in language models.
+\newblock arXiv:2503.21718, 2025.
+
+\bibitem{nrusimha2024mitigating}
+A.~Nrusimha et~al.
+\newblock Mitigating the impact of outlier channels for language model
+  quantization with activation regularization.
+\newblock arXiv:2404.03605, 2024.
+
+\bibitem{pezzotti2018deepeyes}
+N.~Pezzotti, T.~H{\"o}llt, J.~van Gemert, B.~P.~F. Lelieveldt, E.~Eisemann,
+  and A.~Vilanova.
+\newblock {DeepEyes}: Progressive visual analytics for designing deep neural
+  networks.
+\newblock \emph{IEEE Transactions on Visualization and Computer Graphics},
+  24(1):98--108, 2018.
+
+\bibitem{puccetti2022outlier}
+G.~Puccetti et~al.
+\newblock Outlier dimensions that disrupt transformers are driven by frequency.
+\newblock In \emph{Findings of EMNLP}, 2022. arXiv:2205.11380.
+
+\bibitem{roberts2007cmv}
+J.~C. Roberts.
+\newblock State of the art: Coordinated \& multiple views in exploratory
+  visualization.
+\newblock In \emph{Proc.\ Coordinated and Multiple Views in Exploratory
+  Visualization (CMV)}, pp.\ 61--71, 2007.
+
+\bibitem{strobelt2018lstmvis}
+H.~Strobelt, S.~Gehrmann, H.~Pfister, and A.~M. Rush.
+\newblock {LSTMVis}: A tool for visual analysis of hidden state dynamics in
+  recurrent neural networks.
+\newblock \emph{IEEE Transactions on Visualization and Computer Graphics},
+  24(1):667--676, 2018.
+
+\bibitem{sun2024massive}
+M.~Sun, X.~Chen, J.~Z. Kolter, and Z.~Liu.
+\newblock Massive activations in large language models.
+\newblock In \emph{Proc.\ COLM}, 2024.
+
+\bibitem{xiao2023smoothquant}
+G.~Xiao et~al.
+\newblock {SmoothQuant}: Accurate and efficient post-training quantization for
+  large language models.
+\newblock In \emph{Proc.\ ICML}, 2023. arXiv:2211.10438.
+
+\bibitem{xiao2024attention}
+G.~Xiao et~al.
+\newblock Efficient streaming language models with attention sinks.
+\newblock In \emph{Proc.\ ICLR}, 2024. arXiv:2309.17453.
+
+\end{thebibliography}
+
+\end{document}

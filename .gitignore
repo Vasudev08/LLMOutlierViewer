@@ -22,3 +22,20 @@ build/
 .idea/
 .DS_Store
 *.swp
+
+# LaTeX build artifacts (only .tex and .pdf are tracked)
+*.aux
+*.log
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.bbl
+*.blg
+*.brf
+
+# IEEE VIS (VGTC) template support files, fetched from
+# https://github.com/ieeevgtc/tvcg-journal-latex (see docs/proposal/proposal.tex)
+/docs/proposal/vgtc.cls
+/docs/proposal/diamondrule.pdf
