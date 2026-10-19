@@ -27,7 +27,7 @@ export function createChannelMatrixView(el, { data, state }) {
   root.selectAll("*").remove();
 
   // --- header: threshold slider, row count, non-residual note
-  const header = root.append("div").attr("class", "matrix-header");
+  const header = root.append("div").attr("class", "view-header");
   const sliderLabel = header.append("label");
   sliderLabel.append("span").text("max |x| >");
   const toSlider = d3.scaleLog().domain([THRESHOLD.min, THRESHOLD.max]).range([0, 100]);
@@ -36,7 +36,7 @@ export function createChannelMatrixView(el, { data, state }) {
     .property("value", toSlider(THRESHOLD.initial));
   const thresholdText = sliderLabel.append("span").attr("class", "matrix-threshold");
   const countText = header.append("span").attr("class", "matrix-count");
-  const note = root.append("p").attr("class", "matrix-note")
+  const note = root.append("p").attr("class", "view-note")
     .text("Not a residual-stream hook: channel c in one layer is unrelated to channel c in " +
       "another, so horizontal stripes here mean nothing.");
 

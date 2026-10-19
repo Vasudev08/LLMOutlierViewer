@@ -99,15 +99,26 @@ h1 { font-size: 20px; margin: 0; }
 }
 .controls button:hover { border-color: var(--accent); }
 
-/* View B header: threshold slider, row count, non-residual note. */
-.matrix-header {
+/* In-view header (Views B and C): view-specific controls and status. */
+.view-header {
   display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center;
   font-size: 12px; color: var(--text-secondary); margin-bottom: 4px;
 }
-.matrix-header label { display: flex; gap: 6px; align-items: center; }
-.matrix-header input { width: 140px; }
+.view-header label { display: flex; gap: 6px; align-items: center; }
+.view-header input { width: 140px; }
+.view-title { font-size: 13px; font-weight: 600; color: var(--text-primary); }
 .matrix-threshold { font-family: var(--mono); color: var(--text-primary); min-width: 3ch; }
 .matrix-count { color: var(--text-muted); }
-.matrix-note { font-size: 12px; color: var(--text-muted); margin: 0 0 4px; }
+.view-note { font-size: 12px; color: var(--text-muted); margin: 0 0 4px; }
+
+/* Segmented toggle (View C: Max / RMS). */
+.toggle { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.toggle button {
+  font: inherit; font-size: 12px; color: var(--text-secondary); background: var(--surface-1);
+  border: 0; padding: 2px 10px; cursor: pointer;
+}
+.toggle button + button { border-left: 1px solid var(--border); }
+.toggle button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+
 /* Axis titles (View B for now; Views A and E may adopt it later). */
 .axis-title { fill: var(--text-primary); font-size: 13px; font-weight: 600; }
