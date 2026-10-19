@@ -1,22 +1,252 @@
 // View B: Channel × layer matrix at state.step.  Owner: Track 1.
-// Rows = channels (filtered to those above a threshold in any layer), columns = layers,
-// color = max_abs (or max_abs_nopos0 when state.hidePos0), colors.magnitudeScale.
-// Use <canvas> for the cells; SVG only for axes/labels. For non-residual hooks, show a
-// note that rows are not the same coordinate across layers (no "stripes").
-// Interactions: click row -> state.set({channel}); click cell -> also set layer.
-import { placeholder } from "./_placeholder.js";
+// Rows = channels whose max over layers passes the threshold slider at this step (top
+// MAX_ROWS by that value), columns = layers, color = max_abs (max_abs_nopos0 when
+// state.hidePos0). Rows are ordered by each channel's peak over *all* steps, so playing
+// through training adds and removes rows without reshuffling them. The color domain is
+// fixed per hook across steps, so growth shows as darkening. The selected channel is
+// always shown. Cells are drawn on a <canvas>; axes, labels and highlights are SVG.
+// For non-residual hooks a note says rows are not the same coordinate across layers.
+// Interactions: click row label -> state.set({channel}); click cell -> also set layer.
+import { magnitudeScale } from "../colors.js";
+import { formatStep } from "../scales.js";
+import { showTooltip, hideTooltip } from "../tooltip.js";
+
+const W = 560;
+const M = { top: 6, right: 64, bottom: 30, left: 58 };
+const PLOT_H = 390;
+const H = M.top + PLOT_H + M.bottom;
+const MAX_ROWS = 64;
+const MAX_ROW_H = 12;
+const MIN_LABEL_H = 9; // label every row only when rows are at least this tall
+const CANVAS_SCALE = 2; // canvas pixels per viewBox unit
+const THRESHOLD = { min: 2, max: 100, initial: 6 };
 
 export function createChannelMatrixView(el, { data, state }) {
-  async function render(s) {
-    const stats = await data.channelStats(s.hook);
-    const stat = s.hidePos0 ? "max_abs_nopos0" : "max_abs";
-    const v = data.channelVector(stats, s.hook, s.step, s.layer, stat);
-    const top = d3.sort(d3.range(v.length), (c) => -v[c]).slice(0, 5);
-    placeholder(el, [
-      `TODO View B — ${s.hook} at step ${s.step} (${stat})`,
-      `layer ${s.layer} top channels: ${top.map((c) => `${c}=${v[c].toFixed(1)}`).join(", ")}`,
-    ]);
+  const innerW = W - M.left - M.right;
+  const root = d3.select(el);
+  root.selectAll("*").remove();
+
+  // --- header: threshold slider, row count, non-residual note
+  const header = root.append("div").attr("class", "matrix-header");
+  const sliderLabel = header.append("label");
+  sliderLabel.append("span").text("max |x| >");
+  const toSlider = d3.scaleLog().domain([THRESHOLD.min, THRESHOLD.max]).range([0, 100]);
+  const slider = sliderLabel.append("input").attr("type", "range")
+    .attr("min", 0).attr("max", 100).attr("step", 1)
+    .property("value", toSlider(THRESHOLD.initial));
+  const thresholdText = sliderLabel.append("span").attr("class", "matrix-threshold");
+  const countText = header.append("span").attr("class", "matrix-count");
+  const note = root.append("p").attr("class", "matrix-note")
+    .text("Not a residual-stream hook: channel c in one layer is unrelated to channel c in " +
+      "another, so horizontal stripes here mean nothing.");
+
+  let threshold = THRESHOLD.initial;
+  slider.on("input", (e) => {
+    const v = toSlider.invert(+e.target.value);
+    threshold = v < 10 ? Math.round(v * 2) / 2 : Math.round(v);
+    render(state.get());
+  });
+
+  // --- canvas (cells) under an SVG (axes, labels, highlights), both scaled with the panel
+  const wrap = root.append("div").attr("class", "matrix-wrap")
+    .style("position", "relative").style("max-width", `${W}px`);
+  const canvas = wrap.append("canvas")
+    .attr("width", innerW * CANVAS_SCALE).attr("height", PLOT_H * CANVAS_SCALE)
+    .style("position", "absolute")
+    .style("left", `${(M.left / W) * 100}%`).style("top", `${(M.top / H) * 100}%`)
+    .style("width", `${(innerW / W) * 100}%`).style("height", `${(PLOT_H / H) * 100}%`);
+  const ctx = canvas.node().getContext("2d");
+  ctx.scale(CANVAS_SCALE, CANVAS_SCALE);
+
+  const svg = wrap.append("svg").attr("viewBox", `0 0 ${W} ${H}`)
+    .attr("width", "100%").style("display", "block").style("position", "relative");
+  const g = svg.append("g").attr("transform", `translate(${M.left},${M.top})`);
+
+  const x = d3.scaleBand().domain(d3.range(data.nLayers)).range([0, innerW]).paddingInner(0.08);
+  const everyN = Math.max(1, Math.ceil(data.nLayers / 12));
+  g.append("g").attr("class", "axis").attr("transform", `translate(0,${PLOT_H})`)
+    .call(d3.axisBottom(x).tickValues(d3.range(0, data.nLayers, everyN)).tickSizeOuter(0));
+  g.append("text").attr("x", innerW / 2).attr("y", PLOT_H + 27).attr("text-anchor", "middle")
+    .style("fill", "var(--text-secondary)").style("font-size", "11px").text("layer");
+
+  const labels = g.append("g").attr("class", "matrix-labels");
+  const empty = g.append("text").attr("x", innerW / 2).attr("y", PLOT_H / 2)
+    .attr("text-anchor", "middle").style("fill", "var(--text-muted)").style("font-size", "12px");
+  const rowMark = g.append("rect").attr("fill", "none").attr("stroke", "var(--accent)")
+    .attr("stroke-width", 1.5).style("pointer-events", "none");
+  const cellMark = g.append("rect").attr("fill", "none").attr("stroke", "var(--text-primary)")
+    .attr("stroke-width", 1.5).style("pointer-events", "none");
+  const overlay = g.append("rect").attr("width", innerW).attr("height", PLOT_H)
+    .attr("fill", "transparent").style("cursor", "pointer");
+
+  const legend = g.append("g").attr("transform", `translate(${innerW + 12},0)`);
+  const defs = svg.append("defs");
+
+  // --- per (hook, stat): peak over all steps and layers, and the fixed color scale
+  const prepared = new Map();
+  function prepare(hook, stat, stats) {
+    const key = `${hook}/${stat}`;
+    if (prepared.has(key)) return prepared.get(key);
+    const C = data.hook(hook).channels;
+    const peak = new Float32Array(C);
+    const sample = [];
+    for (const step of data.steps) {
+      for (let layer = 0; layer < data.nLayers; layer++) {
+        const v = data.channelVector(stats, hook, step, layer, stat);
+        for (let c = 0; c < C; c++) {
+          if (v[c] > peak[c]) peak[c] = v[c];
+          if (c % 7 === 0) sample.push(v[c]);
+        }
+      }
+    }
+    // Start the ramp at the typical cell, so the color range is spent on the large ones.
+    const hi = d3.max(peak);
+    const lo = Math.min(d3.median(sample.filter((v) => v > 0)) ?? 1, hi / 10);
+    const p = { peak, color: magnitudeScale([lo, hi]), lo, hi };
+    prepared.set(key, p);
+    return p;
   }
+
+  let current = null; // what is drawn: {rows, rowH, values(row, layer), hook}
+  let renderId = 0;
+
+  async function render(s) {
+    const id = ++renderId;
+    const stats = await data.channelStats(s.hook);
+    if (id !== renderId) return; // a newer render started while loading
+    const stat = s.hidePos0 ? "max_abs_nopos0" : "max_abs";
+    const { peak, color, lo, hi } = prepare(s.hook, stat, stats);
+    const C = data.hook(s.hook).channels;
+    const residual = data.hook(s.hook).residual;
+    note.style("display", residual ? "none" : null);
+
+    // Max over layers at this step decides which channels pass.
+    const layerVecs = d3.range(data.nLayers)
+      .map((layer) => data.channelVector(stats, s.hook, s.step, layer, stat));
+    const stepPeak = new Float32Array(C);
+    for (const v of layerVecs) for (let c = 0; c < C; c++) if (v[c] > stepPeak[c]) stepPeak[c] = v[c];
+
+    const passing = d3.range(C).filter((c) => stepPeak[c] > threshold);
+    const shown = d3.sort(passing, (c) => -stepPeak[c]).slice(0, MAX_ROWS);
+    const sel = s.channel != null && s.channel < C ? s.channel : null;
+    if (sel != null && !shown.includes(sel)) shown.push(sel);
+    const rows = d3.sort(shown, (c) => -peak[c], (c) => c);
+
+    const stepLabel = `step ${formatStep(s.step)}`;
+    thresholdText.text(d3.format("~g")(threshold));
+    countText.text(passing.length > MAX_ROWS
+      ? `top ${MAX_ROWS} of ${passing.length} channels · ${stepLabel}`
+      : `${passing.length} channel${passing.length === 1 ? "" : "s"} · ${stepLabel}`);
+    empty.text(passing.length === 0
+      ? `No channel exceeds ${d3.format("~g")(threshold)} at ${stepLabel}` : "");
+    if (passing.length === 0) empty.attr("y", rows.length ? PLOT_H / 2 + 20 : PLOT_H / 2);
+
+    const rowH = rows.length ? Math.min(MAX_ROW_H, PLOT_H / rows.length) : MAX_ROW_H;
+    current = { rows, rowH, layerVecs, hook: s.hook, stat };
+
+    // cells
+    ctx.clearRect(0, 0, innerW, PLOT_H);
+    const gap = rowH >= MIN_LABEL_H ? 0.5 : 0;
+    rows.forEach((c, r) => {
+      for (let layer = 0; layer < data.nLayers; layer++) {
+        ctx.fillStyle = color(Math.max(layerVecs[layer][c], lo));
+        ctx.fillRect(x(layer), r * rowH, x.bandwidth(), rowH - gap);
+      }
+    });
+
+    drawLabels(rows, rowH, sel);
+    drawSelection(s, rows, rowH, sel);
+    drawLegend(color, lo, hi, stat);
+  }
+
+  function drawLabels(rows, rowH, sel) {
+    const every = rowH >= MIN_LABEL_H ? 1 : Math.ceil(MIN_LABEL_H / rowH);
+    const fs = Math.min(10, Math.max(rowH, MIN_LABEL_H));
+    const items = labels.selectAll("g.row").data(rows, (c) => c).join((enter) => {
+      const gr = enter.append("g").attr("class", "row").style("cursor", "pointer")
+        .on("click", (_, c) => state.set({ channel: c }));
+      gr.append("rect").attr("x", -M.left).attr("width", M.left - 2).attr("fill", "transparent");
+      gr.append("text").attr("x", -12).attr("text-anchor", "end").attr("dy", "0.35em")
+        .style("font-family", "var(--mono)");
+      gr.append("circle").attr("cx", -6).attr("r", 2).attr("fill", "var(--text-secondary)");
+      return gr;
+    });
+    items.attr("transform", (_, r) => `translate(0,${r * rowH})`);
+    items.select("rect").attr("height", rowH);
+    items.select("text").attr("y", rowH / 2).style("font-size", `${fs}px`)
+      .style("fill", (c) => (c === sel ? "var(--accent)" : "var(--text-secondary)"))
+      .style("font-weight", (c) => (c === sel ? 600 : null))
+      .text((c, r) => (r % every === 0 || c === sel ? c : ""));
+    items.select("circle").attr("cy", rowH / 2)
+      .style("display", (c) => (isTokenHook() && data.isTracked(c) ? null : "none"));
+  }
+
+  const isTokenHook = () => data.tokenViewHooks.includes(current.hook);
+
+  function drawSelection(s, rows, rowH, sel) {
+    const r = sel == null ? -1 : rows.indexOf(sel);
+    if (r < 0) {
+      rowMark.style("display", "none");
+      cellMark.style("display", "none");
+      return;
+    }
+    rowMark.style("display", null).attr("x", -1).attr("y", r * rowH - 0.75)
+      .attr("width", innerW + 2).attr("height", rowH + 1.5);
+    if (s.layer == null) cellMark.style("display", "none");
+    else cellMark.style("display", null).attr("x", x(s.layer) - 1).attr("y", r * rowH - 1)
+      .attr("width", x.bandwidth() + 2).attr("height", rowH + 2);
+  }
+
+  function drawLegend(color, lo, hi, stat) {
+    legend.selectAll("*").remove();
+    defs.selectAll("*").remove();
+    const gh = Math.min(PLOT_H, 220), gw = 12;
+    const grad = defs.append("linearGradient").attr("id", "matrix-grad")
+      .attr("x1", 0).attr("y1", 1).attr("x2", 0).attr("y2", 0);
+    for (let i = 0; i <= 16; i++) {
+      const t = i / 16;
+      grad.append("stop").attr("offset", t).attr("stop-color", color(lo * Math.pow(hi / lo, t)));
+    }
+    legend.append("rect").attr("y", 14).attr("width", gw).attr("height", gh)
+      .attr("fill", "url(#matrix-grad)");
+    const ys = d3.scaleLog().domain([lo, hi]).range([14 + gh, 14]);
+    legend.append("g").attr("class", "axis").attr("transform", `translate(${gw},0)`)
+      .call(d3.axisRight(ys).ticks(4, "~g").tickSizeOuter(0));
+    legend.append("text").attr("y", 6).style("fill", "var(--text-secondary)")
+      .style("font-size", "11px").text("max |x|");
+    if (stat === "max_abs_nopos0") {
+      legend.append("text").attr("y", 28 + gh).style("fill", "var(--text-muted)")
+        .style("font-size", "11px").text("pos ≥ 1");
+    }
+  }
+
+  // --- hover / click on cells
+  function cellAt(e) {
+    if (!current || current.rows.length === 0) return null;
+    const [px, py] = d3.pointer(e, g.node());
+    const r = Math.floor(py / current.rowH);
+    if (r < 0 || r >= current.rows.length) return null;
+    const layer = Math.floor(px / (innerW / data.nLayers));
+    if (layer < 0 || layer >= data.nLayers) return null;
+    const channel = current.rows[r];
+    return { channel, layer, value: current.layerVecs[layer][channel] };
+  }
+  overlay
+    .on("mousemove", (e) => {
+      const c = cellAt(e);
+      if (!c) return hideTooltip();
+      const tracked = isTokenHook() && data.isTracked(c.channel) ? "<br>tracked (token data in D)" : "";
+      showTooltip(e, `channel ${c.channel} · layer ${c.layer}<br>${current.hook}` +
+        `<br>${current.stat} ${c.value.toFixed(2)}${tracked}`);
+    })
+    .on("mouseleave", hideTooltip)
+    .on("click", (e) => {
+      const c = cellAt(e);
+      if (c) state.set({ channel: c.channel, layer: c.layer });
+    });
+
   render(state.get());
-  state.subscribe(render);
+  state.subscribe((s, changed) => {
+    if (["step", "hook", "hidePos0", "channel", "layer"].some((k) => changed.has(k))) render(s);
+  });
 }

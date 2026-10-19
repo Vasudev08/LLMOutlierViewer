@@ -98,3 +98,14 @@ h1 { font-size: 20px; margin: 0; }
   border: 1px solid var(--border); border-radius: 6px; padding: 3px 10px; cursor: pointer;
 }
 .controls button:hover { border-color: var(--accent); }
+
+/* View B header: threshold slider, row count, non-residual note. */
+.matrix-header {
+  display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center;
+  font-size: 12px; color: var(--text-secondary); margin-bottom: 4px;
+}
+.matrix-header label { display: flex; gap: 6px; align-items: center; }
+.matrix-header input { width: 140px; }
+.matrix-threshold { font-family: var(--mono); color: var(--text-primary); min-width: 3ch; }
+.matrix-count { color: var(--text-muted); }
+.matrix-note { font-size: 12px; color: var(--text-muted); margin: 0 0 4px; }
