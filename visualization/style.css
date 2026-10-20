@@ -79,7 +79,6 @@ h1 { font-size: 20px; margin: 0; }
 }
 .panel h2 { font-size: 14px; font-weight: 600; margin: 0 0 8px; color: var(--text-secondary); }
 .view-body { min-height: 220px; position: relative; }
-.placeholder { color: var(--text-muted); font-family: var(--mono); font-size: 12px; white-space: pre-wrap; }
 
 /* Shared chart styling: recessive axes and grid. */
 .axis text { fill: var(--text-secondary); font-size: 11px; }
@@ -122,3 +121,51 @@ h1 { font-size: 20px; margin: 0; }
 
 /* Axis titles (View B for now; Views A and E may adopt it later). */
 .axis-title { fill: var(--text-primary); font-size: 13px; font-weight: 600; }
+
+/* View D: token text, category bars, trigger list. */
+.token-legend { overflow: visible; }
+.token-text {
+  position: relative; max-height: 280px; overflow-y: auto;
+  border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; margin-bottom: 10px;
+  font-size: 13px; line-height: 1.7;
+}
+.passage + .passage { margin-top: 10px; padding-top: 6px; border-top: 1px solid var(--grid); }
+.passage-label { font-size: 11px; color: var(--text-muted); }
+.passage-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.passage-text span { border-radius: 2px; cursor: default; }
+.passage-text span:hover { outline: 1px solid var(--text-primary); }
+.passage-text span.masked { color: var(--text-muted); text-decoration: line-through; }
+.passage-text span.flash { animation: token-flash 1.6s ease-out; }
+@keyframes token-flash {
+  0%, 40% { outline: 2px solid var(--text-primary); outline-offset: 2px; }
+  100% { outline: 2px solid transparent; outline-offset: 0; }
+}
+.token-lower { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+@media (max-width: 1200px) { .token-lower { grid-template-columns: minmax(0, 1fr); } }
+.token-subtitle { font-size: 12px; font-weight: 600; color: var(--text-secondary); margin-bottom: 4px; }
+.bar-label, .bar-value { fill: var(--text-secondary); font-size: 11px; }
+.trigger-list {
+  margin: 0; padding-left: 26px; max-height: 200px; overflow-y: auto;
+  font-size: 12px; color: var(--text-secondary);
+}
+.trigger-list li { padding: 1px 0; white-space: nowrap; }
+.trigger-list li > * { vertical-align: middle; }
+.trigger-list li.linked { cursor: pointer; }
+.trigger-list li.linked:hover .trigger-token { outline: 1px solid var(--accent); }
+.trigger-token {
+  display: inline-block; width: 11ch; font-family: var(--mono); color: var(--text-primary);
+  background: var(--surface-0); border-radius: 3px; padding: 0 4px; white-space: pre;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.trigger-bar { display: inline-block; width: 56px; height: 8px; margin: 0 6px; background: var(--grid); border-radius: 2px; }
+.trigger-bar span { display: block; height: 100%; border-radius: 2px; }
+.trigger-value { display: inline-block; min-width: 6ch; font-family: var(--mono); color: var(--text-primary); }
+.trigger-where { color: var(--text-muted); margin-left: 6px; font-family: var(--mono); }
+.trigger-list li.linked .trigger-where { color: var(--accent); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.chip {
+  font: inherit; font-family: var(--mono); font-size: 12px; color: var(--text-primary);
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px;
+  padding: 1px 9px; cursor: pointer;
+}
+.chip:hover { border-color: var(--accent); }
