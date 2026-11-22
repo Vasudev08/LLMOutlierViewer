@@ -1,0 +1,1096 @@
+% Outlier Emergence Explorer -- Prototype Report (IEEE VIS / TVCG journal style)
+%
+% Template: IEEE VGTC TVCG journal-style LaTeX template, release 2026.06.26
+%   https://github.com/ieeevgtc/tvcg-journal-latex
+% Copy vgtc.cls and diamondrule.pdf from that repository (or from docs/proposal/)
+% into this directory before building (they are git-ignored).
+%
+% Build: latexmk -pdf Prototype_Report_Vasudev_Agarwal_Saharsh_Koganti.tex
+%        (from docs/prototype/)
+% No page limit. Sections 1-3 are carried over from the proposal and updated.
+
+\documentclass[journal]{vgtc}
+
+\onlineid{0}
+\vgtccategory{Research}
+
+\title{Outlier Emergence Explorer: Linking Training Dynamics, Layers, Channels,
+  and Tokens to Quantization Error}
+
+\author{Saharsh Koganti and Vasudev Agarwal}
+
+\abstract{%
+  A few hidden dimensions inside trained transformer language models carry
+  activations that are orders of magnitude larger than the rest. These
+  \emph{outlier features} are a main reason large language models (LLMs) are
+  hard to quantize to 8-bit integers: one extreme channel sets the
+  quantization scale for an entire tensor and erases the precision of every
+  other value. Prior work has documented that outliers emerge during
+  training, live in the residual stream, and favor frequent tokens, but each
+  finding is a static figure that answers one slice of the question. The
+  Outlier Emergence Explorer is an interactive D3.js system built on the
+  public Pythia training checkpoints. Five coordinated views let a user move
+  from training step to layer, channel, and triggering token, and see the
+  simulated INT8 quantization error that the outliers cause at each level.
+  This prototype report describes the working system on real data from 26
+  Pythia-410M checkpoints: its data pipeline, the design of each view, and
+  our progress. 15 of our 16 planned core functions are implemented and
+  working.%
+}
+
+\keywords{Visualization for machine learning, quantization, outlier
+  features, training dynamics, coordinated multiple views.}
+
+\teaser{
+  \centering
+  \includegraphics[width=\linewidth, alt={Screenshot of the running
+    prototype. Top: global controls for hook, step, play, and hide position
+    0. View A: heatmap of kurtosis by training step and layer with a
+    perplexity ratio line below. View B: channel by layer matrix with
+    horizontal stripes. View C: one channel's magnitude across training, one
+    line per layer.}]{app_overview}
+  \caption{The running prototype on Pythia-410M (26 checkpoints, 24 layers),
+  at the final step with \texttt{qkv\_in} selected. The emergence overview
+  (A), channel $\times$ layer matrix (B), and channel trajectory (C) are
+  shown; the token view (D) and quantization impact view (E) sit below them
+  on the page (\cref{fig:viewd,fig:viewe}). Channel 357 and layer 8 are
+  selected in every view.}
+  \label{fig:teaser}
+}
+
+% Not a real VIS submission: drop the manuscript note and copyright box.
+\renewcommand{\manuscriptnotetxt}{}
+\nocopyrightspace
+
+% No author footer (class project). In journal mode vgtc.cls always prints the
+% footer list from \maketitle, so swallow that one \footnotetext call.
+\let\origfootnotetext\footnotetext
+\newcommand{\nofootnotetext}[2][]{}
+\let\origmaketitle\maketitle
+\renewcommand{\maketitle}{%
+  \let\footnotetext\nofootnotetext
+  \origmaketitle
+  \let\footnotetext\origfootnotetext}
+
+\graphicspath{{figs/}{./}}
+
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{amsmath}
+\usepackage{mathptmx}
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta, fit, backgrounds}
+
+\setlist{nosep, leftmargin=*}
+
+\newcommand{\hook}[1]{\texttt{#1}}
+\newcommand{\repo}{\url{https://github.com/Vasudev08/LLMOutlierViewer}}
+
+\begin{document}
+
+% ---------------------------------------------------------------------------
+\firstsection{Research Background and Motivation}
+
+\maketitle
+
+\paragraph{Domain.}
+Our domain is visualization for machine learning, specifically the internal
+activations of transformer LLMs and how they change over training. Modern
+LLMs are expensive to serve, and \emph{quantization}, storing weights and
+activations as 8-bit integers (INT8) instead of 16-bit floats, is one of the
+most widely used ways to cut their memory and inference cost. Quantization
+works well when values in a tensor have similar magnitudes. Trained LLMs
+break this assumption: a small number of hidden channels carry activations
+far larger than all others~\cite{dettmers2022llmint8}.
+
+The effect is easy to state. Per-tensor symmetric INT8 quantization maps a
+tensor to the integers $[-127, 127]$ with a single scale set by the largest
+absolute value. Suppose most activations lie within $\pm 1$ but one channel
+reaches 60. The step size becomes $60/127 \approx 0.47$, so every ordinary
+value rounds to one of only five levels, $\{-2,\dots,2\}$. One channel ruins
+the precision of every other channel in the tensor. This is why INT8
+quantization of large models degrades sharply unless outliers are handled
+separately~\cite{dettmers2022llmint8, xiao2023smoothquant}.
+
+\paragraph{Why this domain.}
+Three properties make this domain a good fit for a visualization project.
+First, the question is inherently multi-scale. An outlier is a property of
+one channel, in one layer, at one point in training, triggered by particular
+tokens, with consequences for the whole model's error. Understanding it means
+moving between these levels, which is what coordinated views are good at.
+Second, the data is public and cheap to produce. The Pythia
+suite~\cite{biderman2023pythia} releases 154 intermediate checkpoints for
+every model size, so outlier emergence can be studied with forward passes
+alone, with no training, on a single 16\,GB GPU. Third, the phenomenon is
+well documented but not explorable. Prior work establishes \emph{that}
+outliers emerge~\cite{he2024outlier, nrusimha2024mitigating,
+macocco2025outlier}, yet each paper shows a few static plots for a few chosen
+layers and steps. A reader cannot ask a follow-up question. Both of us are
+interested in model compression, and this project lets us study it through
+its root cause rather than through yet another compression method.
+
+% ---------------------------------------------------------------------------
+\section{Design Requirements}
+
+\subsection{Target Users}
+We design for three groups, each of which brings a different question.
+\begin{itemize}
+  \item \textbf{ML engineers deploying quantized LLMs} (primary): ``Which
+        layers and hook points will break INT8, and why?''
+  \item \textbf{Training and interpretability researchers}: ``When and where
+        do outliers emerge, and what do they respond to?''
+  \item \textbf{Students and instructors}: ``Why does one large value ruin
+        the quantization scale?''
+\end{itemize}
+All three are comfortable with transformer terminology (layer, residual
+stream, token) but should not need to write code or run models to explore
+the data.
+
+\subsection{Understanding User Needs}
+We gather requirements from three sources.
+
+\paragraph{The literature as a record of user questions.}
+The papers we build on each ask, and partially answer, a question our users
+share: whether outliers exist and where
+(LLM.int8()~\cite{dettmers2022llmint8}), when they emerge in training (He et
+al.~\cite{he2024outlier}, Nrusimha et al.~\cite{nrusimha2024mitigating}),
+and which tokens trigger them (Puccetti et al.~\cite{puccetti2022outlier},
+Macocco et al.~\cite{macocco2025outlier}). We treat the gaps between these
+answers as unmet needs.
+
+\paragraph{A week-1 pilot.}
+Before building views on real data, we ran our pipeline on Pythia-410M at
+steps 1000, 10000, and 143000 to check that the effect is strong enough to
+be worth showing. The pilot had three go/no-go checks. Two passed:
+\hook{qkv\_in} activations exceed 6 at the final step, and its kurtosis rises
+from about 1 to about 130. The third, which encoded the expectation from
+prior work that \hook{mlp\_down\_in} is much tamer than
+\hook{qkv\_in}~\cite{nrusimha2024mitigating}, failed: \hook{mlp\_down\_in}
+reached a larger maximum (about 108 versus 58). We kept Pythia-410M, did not
+need the 1B fallback, and treated the failed check as a finding to show
+rather than a bug to tune away (\cref{sec:findings}). The pilot also fixed
+the list of 16 tracked channels for the token view.
+
+\paragraph{Early feedback from users.}
+Rather than wait for a working prototype, we discussed the planned tool
+during the proposal stage with lab mates and the faculty advisor of one of
+the authors, all of whom work on machine learning. Their feedback had four
+main points:
+\begin{itemize}
+  \item It would help identify \emph{which training steps may need
+        intervention}, i.e., where outliers start forming. This supports R1.
+  \item It would show \emph{which layers need per-token rather than
+        per-tensor scaling}. This supports R4, and makes a stronger case for
+        our stretch goal of adding per-token quantization to the comparison.
+  \item It would make it easier to see \emph{which tokens are responsible
+        for outliers}. This supports R3.
+  \item The consensus was that the tool's main value is
+        \emph{observational clarity}. The main drawback is that it does not
+        explain the \emph{causes} of outliers or suggest \emph{solutions}.
+\end{itemize}
+We accept this limitation and make it part of our scope. The tool shows
+when, where, and on which tokens outliers form, and what they cost. Users can
+then form hypotheses about causes and fixes, but testing them, for example
+by changing training, is outside the tool. A follow-up session with the same
+group, now with the working prototype, is part of our remaining work
+(\cref{sec:plans}).
+
+\subsection{Design Requirements}
+\begin{enumerate}[label=\textbf{R\arabic*}]
+  \item \textbf{Show emergence.} Reveal when outliers appear during training,
+        and whether suddenly or gradually.
+  \item \textbf{Show location.} Reveal which layers and channels hold
+        outliers, and whether the same channels persist across layers.
+  \item \textbf{Show triggers.} Reveal which tokens excite an outlier
+        channel, and separate position effects (the first token of a
+        sequence) from token effects.
+  \item \textbf{Show the cost.} Link outlier severity to INT8 error, both per
+        layer and end-to-end, and separate activation error from weight
+        error.
+  \item \textbf{Link every level.} One selection updates step, layer,
+        channel, and token views together.
+  \item \textbf{Stay honest and fast.} Remain responsive with $\sim$24k cells
+        per view, and flag comparisons that are not meaningful (see
+        \cref{sec:data}).
+\end{enumerate}
+
+\subsection{Data}
+\label{sec:data}
+\paragraph{Source.}
+We use Pythia-410M (24 layers, hidden size 1024)~\cite{biderman2023pythia},
+with Pythia-14M for fast debugging. From the 154 public checkpoints we use
+26: all 11 log-spaced early steps (0 to 512), 8 dense steps in the window
+where prior work reports emergence (1000 to 10000), and 7 sparse later steps
+up to the final step 143000. As probe text we use
+\texttt{NeelNanda/pile-10k}, a sample of the Pile, which is Pythia's own
+training distribution. We draw 64 calibration and 192 evaluation sequences
+of 512 tokens each (98{,}304 evaluation tokens). Each sequence starts at a
+random offset inside a different document, without a beginning-of-sequence
+token, so common tokens such as newlines and commas occur both at
+position~0 and mid-sequence. This lets us separate position from token
+effects (R3).
+
+\paragraph{Measurements.}
+We attach forward hooks to the inputs of the four linear layers in every
+transformer block, since these inputs are what gets quantized:
+\hook{qkv\_in}, \hook{attn\_out\_in}, \hook{mlp\_up\_in}, and
+\hook{mlp\_down\_in}. Because Pythia applies attention and MLP in
+parallel, \hook{qkv\_in} and \hook{mlp\_up\_in} are both LayerNorm
+outputs of the same residual stream. Only these two hooks share one channel
+coordinate system across layers. Channel 218 in layer 3 of
+\hook{mlp\_down\_in} has nothing to do with channel 218 in layer 7, so the
+interface must say so instead of drawing misleading cross-layer patterns
+(R6).
+
+For every (checkpoint, layer, hook) we compute per-channel statistics and
+scalar summaries. For the 16 tracked channels we also record token-level
+triggers. Finally, we simulate W8A8 quantization in PyTorch: weights per
+output channel, activations per tensor with a scale calibrated on the
+calibration split. For each linear layer we compute the relative output
+error $\lVert Y_q - Y_{\mathrm{fp}}\rVert_F / \lVert Y_{\mathrm{fp}}\rVert_F$
+with both operands quantized (W8A8), with only activations quantized (A8),
+and with only weights quantized (W8). If outliers cause the damage, A8 error
+should track outlier severity while W8 error stays flat. A separate pass
+quantizes every block and reports the ratio of W8A8 to full-precision
+perplexity. We use a ratio because early checkpoints have poor perplexity
+regardless of quantization. \Cref{tab:data} summarizes the data abstraction.
+
+\begin{table}[tb]
+  \caption{Data abstraction. Items are keyed by checkpoint step $s$ (26,
+  ordered), layer $\ell$ (24, ordered), hook $h$ (4, categorical), and
+  channel $c$ (1024 or 4096, categorical).}
+  \label{tab:data}
+  \small
+  \begin{tabularx}{\columnwidth}{@{}lXl@{}}
+    \toprule
+    \textbf{Key} & \textbf{Attributes} & \textbf{Type} \\
+    \midrule
+    $(s,\ell,h,c)$ & max$|x|$, RMS, max$|x|$ excluding position 0 & quant. \\
+    $(s,\ell,h)$   & kurtosis; max/median channel ratio; \#channels with
+                     max$|x|>6$; W8A8, A8, W8 relative error & quant. \\
+    $(s)$          & full-precision and W8A8 perplexity, and their ratio & quant. \\
+    $(s,\ell,h,c)$ & for 16 tracked channels: top-20 triggering tokens;
+                     mean $|x|$ per token category; signed activation on
+                     1024 display tokens & mixed \\
+    token          & text, position, category (position 0, newline,
+                     punctuation, frequent, other) & categ. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Kurtosis follows He et al.~\cite{he2024outlier}: with $r_c$ the RMS of
+channel $c$, $\kappa = \mathrm{mean}_c(r_c^4) / \mathrm{mean}_c(r_c^2)^2$,
+which is near 1 when channels have similar scale and large when a few
+dominate. The threshold of 6 follows LLM.int8()~\cite{dettmers2022llmint8}.
+
+\subsection{Visualization Tasks}
+\Cref{tab:tasks} lists our five tasks, each tied to a requirement, an
+abstract action from Brehmer and Munzner's typology~\cite{brehmer2013typology},
+and the view that supports it. \Cref{sec:designs} maps each task to its
+view's encodings and interactions.
+
+\begin{table}[tb]
+  \caption{Visualization tasks, their abstract actions, and the supporting
+  views.}
+  \label{tab:tasks}
+  \small
+  \begin{tabularx}{\columnwidth}{@{}lXll@{}}
+    \toprule
+    & \textbf{Task} & \textbf{Action} & \textbf{View} \\
+    \midrule
+    T1 & Find when kurtosis rises, per layer and hook (R1)
+       & locate, identify & A \\
+    T2 & Find outlier channels that persist across layers (R2)
+       & locate, compare & B \\
+    T3 & Follow one channel's growth over training (R1, R2)
+       & identify, compare & C \\
+    T4 & Find which tokens trigger a channel, and how that changes (R3)
+       & explore, summarize & D \\
+    T5 & Relate outlier severity to A8 and W8 error (R4)
+       & compare, summarize & E \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+% ---------------------------------------------------------------------------
+\section{Related Work}
+
+\subsection{Existing Research and Systems}
+\paragraph{Outlier features and quantization.}
+Dettmers et al.~\cite{dettmers2022llmint8} identified systematic outlier
+features (magnitude above 6) in large transformers and showed that they make
+naive INT8 inference fail. Their fix is mixed-precision decomposition, which
+keeps outlier dimensions in 16-bit. SmoothQuant~\cite{xiao2023smoothquant}
+instead moves the difficulty from activations into weights with a
+per-channel rescaling. Both treat outliers as a property of fully trained
+models.
+
+\paragraph{Outliers over training.}
+He et al.~\cite{he2024outlier} measure outlier features with kurtosis and
+track them across Pythia checkpoints, studying which design choices cause
+them. Nrusimha et al.~\cite{nrusimha2024mitigating} show that outlier
+channels develop early in training and appear in layers that read from the
+residual stream, but not in the MLP down-projection input. Our data
+disagrees on the last point for Pythia-410M (\cref{sec:findings}).
+Bondarenko et al.~\cite{bondarenko2023quantizable} link outliers to
+attention heads that learn to ``do nothing.'' Sun et
+al.~\cite{sun2024massive} describe massive activations that act like fixed
+biases, and Xiao et al.~\cite{xiao2024attention} show that models dump
+attention on the first tokens (attention sinks).
+
+\paragraph{Outliers and tokens.}
+Kovaleva et al.~\cite{kovaleva2021bert} found that disabling a few outlier
+dimensions in BERT collapses performance. Puccetti et
+al.~\cite{puccetti2022outlier} tied those dimensions to token frequency in
+the pre-training data. Most recently, Macocco et
+al.~\cite{macocco2025outlier} tracked outlier dimensions across Pythia
+checkpoints and showed that they help the model predict frequent tokens.
+
+\paragraph{Visualization systems.}
+Hohman et al.~\cite{hohman2019visual} survey visual analytics for deep
+learning. LSTMVis~\cite{strobelt2018lstmvis} pioneered shading text by
+hidden-state activations to find what a unit responds to, the idea behind
+our token view. DeepEyes~\cite{pezzotti2018deepeyes} shows how a network's
+internal representations evolve during training, though for small
+convolutional networks trained by the user. The closest system to ours is
+Compress and Compare~\cite{boggust2025compress}, which helps practitioners
+compare compressed model variants, including per-layer activation
+distributions. It works with fixed, fully trained models, however, so it
+does not show how those distributions formed or which inputs drive
+individual channels. Our design builds on established coordinated
+multiple-view practice~\cite{roberts2007cmv}.
+
+\subsection{Potential Novelty}
+We do not claim to discover that outliers emerge; the work above already
+shows this. Our contribution is the \emph{linked exploration}: to our
+knowledge, no existing tool lets a user move from training step to layer, to
+channel, to triggering token, and connect each level to quantization error,
+in one interface. Compared with Compress and Compare, we add the
+training-time axis and the channel-to-token link. Compared with the
+outlier papers, we replace a handful of chosen figures with the full
+(step, layer, hook, channel) space, so users can ask follow-up questions.
+Our system is not a new quantization method, and because quantization is
+simulated, we make no claims about inference speed.
+
+% ---------------------------------------------------------------------------
+\section{System Workflow}
+\label{sec:workflow}
+
+\begin{figure*}[tb]
+  \centering
+  \begin{tikzpicture}[
+      font=\sffamily\scriptsize,
+      node distance=2mm,
+      box/.style={draw=black!45, rounded corners=1.5pt, fill=white,
+        align=left, text width=3.55cm, inner sep=3pt},
+      contract/.style={box, draw=orange!80!black},
+      browser/.style={box, draw=blue!70!black},
+      head/.style={font=\sffamily\footnotesize\bfseries, align=center},
+      sub/.style={font=\sffamily\scriptsize, text=black!60, align=center},
+      arr/.style={-{Latex[length=2mm]}, thick, black!60},
+    ]
+    % Column 1: inputs
+    \node[box] (ckpt) {\textbf{Pythia-410M checkpoints}\\26 steps, 0 to 143k,
+      from Hugging Face};
+    \node[box, below=of ckpt] (probe) {\textbf{Probe set} (\texttt{probe.py})\\
+      pile-10k windows: 64 calibration + 192 evaluation seqs $\times$ 512
+      tokens};
+    \node[box, below=of probe] (pilot) {\textbf{Pilot} (\texttt{pilot.py})\\
+      3 checkpoints $\to$ go/no-go and the 16 tracked channels};
+    % Column 2: extraction
+    \node[box, right=9mm of ckpt.north east, anchor=north west] (cal)
+      {\textbf{1 Calibration pass}\\\texttt{CalibrationCollector} $\to$
+      per-tensor INT8 activation scales};
+    \node[box, below=of cal] (main) {\textbf{2 Main pass} (evaluation split)\\
+      \texttt{StatsCollector}, \texttt{TokenCollector},
+      \texttt{QuantErrorCollector}, \texttt{PerplexityCollector} share one
+      forward pass};
+    \node[box, below=of main] (w8a8) {\textbf{3 W8A8 pass}\\
+      \texttt{fake\_quantize\_model} + \texttt{PerplexityCollector}};
+    \node[box, below=of w8a8] (cache) {\textbf{Per-step cache}\\
+      \texttt{data/runs/step\_<s>.npz}; reruns skip finished steps};
+    % Column 3: data contract
+    \node[contract, right=9mm of cal.north east, anchor=north west] (manifest)
+      {\textbf{\texttt{manifest.json}}\\steps; per (step, layer, hook)
+      summaries and errors; perplexity; tracked channels};
+    \node[contract, below=of manifest] (bins)
+      {\textbf{\texttt{channel\_stats\_<hook>.bin}}\\float32,
+      [step][layer][stat][channel]; 7.7\,MB (31\,MB for
+      \texttt{mlp\_down\_in})};
+    \node[contract, below=of bins] (tok)
+      {\textbf{Per-step token files}\\\texttt{token\_acts/}, \texttt{triggers/},
+      \texttt{probe\_text.json}};
+    \node[contract, below=of tok] (val) {\textbf{Checks}\\\texttt{oee validate};
+      \texttt{mock.py} writes the same format};
+    % Column 4: browser
+    \node[browser, right=9mm of manifest.north east, anchor=north west] (loader)
+      {\textbf{\texttt{loader.js}}\\fetches files lazily, caches them,
+      prefetches $\pm$2 steps};
+    \node[browser, below=4mm of loader] (state) {\textbf{\texttt{state.js}}\\
+      one shared selection: step, step range, layer, hook, channel,
+      hide position 0, highlighted layers};
+    \node[browser, below=4mm of state] (views) {\textbf{Views A--E} (D3 v7)\\
+      subscribe to the state and redraw; B draws cells on a canvas};
+    % Column frames and headings
+    \begin{scope}[on background layer]
+      \node[fill=black!5, rounded corners=3pt, inner sep=4pt,
+        fit=(ckpt)(pilot)(cache.south -| pilot.south), label={[head]above:{1~Input}}] (c1) {};
+      \node[fill=black!5, rounded corners=3pt, inner sep=4pt,
+        fit=(cal)(cache), label={[head]above:{2~Extract (\texttt{run.py})}}] (c2) {};
+      \node[fill=orange!8, rounded corners=3pt, inner sep=4pt,
+        fit=(manifest)(val), label={[head]above:{3~Data contract (\texttt{DatasetWriter})}}] (c3) {};
+      \node[fill=blue!6, rounded corners=3pt, inner sep=4pt,
+        fit=(loader)(views)(val.south -| views.south), label={[head]above:{4~Browser (D3.js)}}] (c4) {};
+    \end{scope}
+    \draw[arr] (cal) -- (main);
+    \draw[arr] (main) -- (w8a8);
+    \draw[arr] (w8a8) -- (cache);
+    \draw[arr] (loader) -- (state);
+    \draw[arr] (state.south west -| views.north west) ++(0.6,0) -- ++(0,-0.4);
+    \draw[arr] (views.north east) ++(-0.6,0) -- ++(0,0.4);
+    \draw[arr] (c1.east) -- (c2.west);
+    \draw[arr] (c2.east) -- (c3.west);
+    \draw[arr] (c3.east) -- (c4.west);
+  \end{tikzpicture}
+  \caption{System workflow. Public checkpoints and a Pile probe set (1) go
+  through three forward passes per checkpoint (2). A writer turns the
+  results into a fixed set of files, the data contract (3), which is the only
+  interface between the Python pipeline and the browser. In the browser (4),
+  a loader reads files on demand, and five D3 views read and write one shared
+  selection state.}
+  \label{fig:workflow}
+\end{figure*}
+
+\Cref{fig:workflow} shows how data flows from public checkpoints to the five
+views. The system has two halves, a Python pipeline and a browser app, that
+share nothing except the files of a fixed data contract.
+
+\paragraph{1. Input.}
+The inputs are the 26 Pythia-410M checkpoints, downloaded from Hugging Face,
+and the probe set built by \texttt{probe.py}. Before the full run, the pilot
+(\texttt{pilot.py}) runs a lightweight statistics pass on three checkpoints.
+It produces the go/no-go decision and the list of 16 tracked channels:
+the residual-stream channels with the largest peak magnitude over the pilot
+checkpoints, layers, and both residual hooks. Fixing this list before the
+full run means every view shows the same channels at every step.
+
+\paragraph{2. Extraction.}
+For each checkpoint, \texttt{run.py} loads the model and runs three forward
+passes through \texttt{hooks.run\_pass}, which registers forward pre-hooks
+on the inputs of the four linear layers in all 24 blocks. Measurements are
+written as small \emph{collectors}, objects that accumulate one statistic
+batch by batch, so several measurements can share one forward pass.
+(1)~A calibration pass over the calibration split fixes the per-tensor INT8
+activation scale of every linear layer. (2)~The main pass over the
+evaluation split feeds four collectors at once: per-channel statistics
+(\texttt{StatsCollector}), token triggers and display-text activations for
+the tracked channels (\texttt{TokenCollector}), the W8A8, A8, and W8 output
+errors of every linear layer (\texttt{QuantErrorCollector}), and
+full-precision perplexity. (3)~A last pass with every block linear
+fake-quantized (\texttt{fake\_quantize\_model}) measures W8A8 perplexity.
+Each checkpoint's results are cached on disk, so an interrupted run resumes
+where it stopped. On a Colab GPU one checkpoint took about 2.5 minutes
+(7\,s calibration, 1\,min 40\,s main pass, 24\,s W8A8 pass), and all 26
+about an hour.
+
+\paragraph{3. Data contract.}
+\texttt{export.DatasetWriter} assembles the cached results into one dataset
+directory (\cref{fig:workflow}, column 3). Scalar summaries and perplexity
+go into \texttt{manifest.json}; per-channel statistics go into one float32
+binary file per hook; token activations and triggers go into one file per
+step. The format is specified in a shared document and checked by
+\texttt{oee validate}. A mock generator writes synthetic data in exactly
+the same format, so both of us could build views from week one, before any
+real data existed. The final dataset is 161\,MB.
+
+\paragraph{4. Visualization.}
+The app is plain ES modules with D3 v7 and no build step. \texttt{loader.js}
+reads the manifest at startup, fetches the large files only when a view
+needs them, caches each file once, and prefetches token files for the two
+steps on either side of the current one so scrubbing feels instant. A small
+store in \texttt{state.js} holds the shared selection. Views never talk to
+each other: each one subscribes to the store, redraws when a field it uses
+changes, and writes to the store on user input. This is what links every
+level (R5).
+
+% ---------------------------------------------------------------------------
+\section{Visualization Designs}
+\label{sec:designs}
+
+\begin{table*}[tb]
+  \caption{Mapping from design requirements to tasks and views, with each
+  view's main encoding and interactions.}
+  \label{tab:mapping}
+  \small
+  \begin{tabularx}{\linewidth}{@{}lllXX@{}}
+    \toprule
+    \textbf{Req.} & \textbf{Task} & \textbf{View} & \textbf{Encoding} &
+    \textbf{Interaction} \\
+    \midrule
+    R1 & T1 & A Emergence overview & Heatmap: step $\times$ layer, color =
+      kurtosis (log); perplexity ratio as its own line chart on the same
+      $x$ & Click a cell to set step and layer; drag to brush a step range \\
+    R2 & T2 & B Channel $\times$ layer matrix & Matrix: channel $\times$
+      layer, color = max$|x|$ at the selected step (log) & Threshold slider;
+      click a row to set the channel, a cell to also set the layer \\
+    R1, R2 & T3 & C Channel trajectory & One line per layer over steps, log
+      $y$, reference line at 6 & Max / RMS toggle; click a line to set the
+      layer \\
+    R3 & T4 & D Token view & Text shaded by signed activation (diverging);
+      bars of mean $|x|$ per token category; top-20 trigger list & Value /
+      Deviation and Training / This-step toggles; hide position 0 \\
+    R4 & T5 & E Quantization impact & Scatter: one point per (layer, hook),
+      $x$ = max/median (log), $y$ = W8A8 error; hook by color and shape &
+      Hover for A8 / W8 split; brush to highlight layers in A \\
+    R5 & all & all & One shared selection state & Any selection updates the
+      other four views; global hook selector, step slider, play \\
+    R6 & all & B, C, D & Canvas for up to $4096 \times 24$ cells;
+      cross-layer patterns only for residual hooks & Warnings or messages
+      when a non-residual hook is selected \\
+    \bottomrule
+  \end{tabularx}
+\end{table*}
+
+\Cref{tab:mapping} maps each requirement to its task and view. R1 to R4
+each have one task and one main view; T3 serves both emergence and location.
+R5 and R6 are not a single view but properties of the whole system. Below
+we introduce each view and justify its encodings and interactions.
+Screenshots come from the running prototype on real data.
+
+\subsection{Shared Design Decisions}
+Four choices apply to every view, so the views read as one system.
+\begin{itemize}
+  \item \textbf{One magnitude scale.} Every magnitude (kurtosis, max$|x|$)
+        uses the same log-scaled, single-hue blue ramp. Magnitudes span
+        three orders of magnitude, so a linear scale would show only the
+        largest outliers. A single hue reads as ``more'' without implying
+        categories.
+  \item \textbf{One step axis.} Checkpoints are log-spaced up to step 512,
+        then every 1000 steps, and step 0 exists. A linear axis squeezes
+        the first 1000 steps into one pixel, and a log axis cannot place
+        step 0. Every step axis therefore uses the same ordinal band scale
+        with one band per checkpoint, so Views A and C line up.
+  \item \textbf{Fixed domains.} Color and axis domains are fixed across
+        steps (per hook or per channel), so playing through training shows
+        growth as change rather than rescaling.
+  \item \textbf{Categories stay put.} Categorical colors are assigned by a
+        fixed slot order and never reassigned when items are filtered.
+\end{itemize}
+
+\subsection{View A: Emergence Overview}
+
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=\linewidth, alt={View A: heatmap of kurtosis with
+    training step on x and layer on y, dark until step 3k and bright after
+    10k, with a line chart of the W8A8 to FP perplexity ratio below that
+    stays at 1 until about 30k and rises to 2.4.}]{view_a}
+  \caption{View A for \hook{qkv\_in}. Kurtosis (color) rises between steps
+  3k and 10k, while the W8A8 / FP perplexity ratio (bottom) stays near 1
+  until about step 30k and reaches 2.40 at step 143k.}
+  \label{fig:viewa}
+\end{figure}
+
+View A (\cref{fig:viewa}) answers T1: when does kurtosis rise, and in which
+layers? It is a heatmap with training step on $x$, layer on $y$, and
+kurtosis as color, for the hook chosen in the global selector. Position on
+a shared axis is the strongest encoding, so we give it to the two ordered
+keys and use color for the measured value, where only coarse comparisons
+are needed. A heatmap shows all $26 \times 24$ (step, layer) pairs at once,
+so the user sees both when emergence happens and whether it starts in a few
+layers or everywhere. Directly below, a separate line chart on the same
+$x$-axis shows the W8A8 / FP perplexity ratio, the end-to-end cost (R4). We
+deliberately avoid a second $y$-axis on the heatmap; a separate chart with
+its own axis keeps the two quantities from being read on each other's
+scale.
+
+\emph{Interactions.} Clicking a cell sets the step and layer for every
+view. Dragging over the heatmap brushes a step range, which View C shades.
+Layers brushed in View E are outlined with dashed rectangles, so a user who
+finds high-error layers in E sees where they sit in the emergence pattern.
+
+\subsection{View B: Channel $\times$ Layer Matrix}
+
+\begin{figure}[tb]
+  \centering
+  \begin{subfigure}{0.49\linewidth}
+    \includegraphics[width=\linewidth, alt={View B at step 1k: only one
+      channel row passes the threshold of 6.}]{view_b_1k}
+    \caption{Step 1k: one channel above 6.}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.49\linewidth}
+    \includegraphics[width=\linewidth, alt={View B at step 143k: 64 rows
+      shown, with bright horizontal stripes for channels such as 357 and
+      728 that run across most layers.}]{view_b_143k}
+    \caption{Step 143k: 756 channels above 6.}
+  \end{subfigure}
+  \caption{View B for \hook{qkv\_in} at the same threshold ($|x| > 6$).
+  Persistent residual-stream outliers appear as horizontal stripes; channel
+  357 (outlined) exceeds 6 in 21 of 24 layers at step 143k.}
+  \label{fig:viewb}
+\end{figure}
+
+View B (\cref{fig:viewb}) answers T2: which channels are outliers, and do
+the same channels persist across layers? At the selected step it shows one
+row per channel and one column per layer, colored by max$|x|$. A channel
+that is large in every layer appears as a horizontal stripe, a pattern the
+eye finds immediately. A threshold slider (default 6, the LLM.int8()
+criterion) keeps only rows whose maximum over layers passes it, up to the
+top 64. Rows are ordered by each channel's peak over \emph{all} steps, so
+playing through training adds and removes rows without reshuffling the
+ones already shown, and the color domain is fixed per hook, so growth shows
+as brightening. Small dots mark the 16 tracked channels, which have token
+data in View D.
+
+\emph{Interactions.} Clicking a row label selects the channel; clicking a
+cell also selects the layer. Both update Views C and D.
+
+\emph{Honesty and speed (R6).} A full matrix for \hook{mlp\_down\_in} has
+$4096 \times 24 \approx 98$k cells. Drawn as SVG rectangles this was too
+slow to update while scrubbing, so cells are drawn on a canvas and only
+axes, labels, and highlights are SVG. Channel indices line up across layers
+only for the two residual-stream hooks. For \hook{attn\_out\_in} and
+\hook{mlp\_down\_in} the view still shows the matrix, which is useful for
+counting outliers per layer, but a note states that horizontal stripes mean
+nothing there.
+
+\subsection{View C: Channel Trajectory}
+
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=0.92\linewidth, alt={View C: line chart of channel
+    357's maximum magnitude over training, one gray line per layer and layer
+    8 in blue; the lines sit near 4 until step 1k, cross the dashed line at 6
+    before step 3k, and level off between 10 and 20.}]{view_c}
+  \caption{View C for channel 357. Layer 8 (blue) crosses the outlier line
+  at 6 between steps 1k and 2k; the other 23 layers are gray.}
+  \label{fig:viewc}
+\end{figure}
+
+View C (\cref{fig:viewc}) answers T3: how does one channel grow over
+training, and in which layers? It plots the selected channel's max$|x|$
+over training, one line per layer, on the shared step axis and a log
+$y$-axis, with a dashed reference line at 6. Lines are the natural encoding
+for an ordered series, and the slope shows whether emergence is sudden or
+gradual (R1). With 24 layers, categorical colors would be impossible to
+tell apart, so the selected layer is drawn in the accent color and the
+other 23 in gray: they give context without competing. A Max / RMS toggle
+switches between the largest value and the root mean square, which shows
+whether the channel is large on every token or only on a few. The $y$
+domain is fixed per channel, so changing the layer never rescales the
+chart.
+
+\emph{Interactions.} Hovering snaps to the nearest step and line; clicking
+a line selects that layer everywhere. The current step is marked and the
+step range brushed in A is shaded. For non-residual hooks the view shows a
+message instead of a chart, because a channel's ``trajectory across
+layers'' is not meaningful there (R6).
+
+\subsection{View D: Token View}
+
+\begin{figure}[tb]
+  \centering
+  \includegraphics[width=0.92\linewidth, alt={View D for channel 357, layer
+    8, step 10k: a passage of text with tokens shaded blue or red by
+    activation, a bar chart of mean absolute activation per token category
+    (position 0 at 14.8, newline 7.22, frequent 5.96, punctuation 4.15,
+    other 3.88), and a list of the top 20 triggering tokens.}]{view_d}
+  \caption{View D for channel 357, layer 8, step 10k. Position 0 has a mean
+  $|x|$ of 14.8, against 7.2 or less for every other token category.}
+  \label{fig:viewd}
+\end{figure}
+
+View D (\cref{fig:viewd}) answers T4: which tokens trigger the selected
+channel? It shows the display text (the first 128 tokens of 8 evaluation
+sequences) with each token's background shaded by the channel's signed
+activation on a diverging blue--gray--red scale. Seeing the text itself, as
+in LSTMVis~\cite{strobelt2018lstmvis}, lets a user spot patterns we did not
+anticipate. Activations are signed, so a diverging scale with a neutral
+midpoint is the right choice; gray reads as ``nothing''. Below the text, a
+bar chart shows the mean $|x|$ per token category over the whole evaluation
+split, and a list shows the top 20 triggering tokens with their sequence and
+position. The bars give the summary that the text sample alone cannot.
+
+Two toggles came from looking at real data. Many outlier channels are a
+same-sign offset on every token, which shades the whole passage one color.
+\emph{Deviation} mode shades each token's value minus the mean, which
+brings out which tokens differ. By default the color scale is fixed to the
+channel's largest $|x|$ over all of training, so scrubbing the step shows
+the channel ``lighting up''; \emph{This step} rescales to the current step
+to see detail early in training. The global \emph{hide position 0} toggle
+removes the first token from the text, bars, list, and scale, which
+separates position effects from token effects (R3).
+
+\emph{Interactions.} The view follows the selected channel, layer, hook,
+and step. Token data exists only for the 16 tracked channels and the two
+residual hooks. If the user selects another channel, the view says so and
+offers the tracked channels as buttons.
+
+\subsection{View E: Quantization Impact}
+
+\begin{figure}[tb]
+  \centering
+  \begin{subfigure}{0.49\linewidth}
+    \includegraphics[width=\linewidth, alt={View E at step 1k: all points
+      clustered near zero error and low severity.}]{view_e_1k}
+    \caption{Step 1k}
+  \end{subfigure}\hfill
+  \begin{subfigure}{0.49\linewidth}
+    \includegraphics[width=\linewidth, alt={View E at step 143k: gold
+      diamonds for mlp\_down\_in spread to the upper right, the highest at
+      error 0.63; other hooks stay below 0.1.}]{view_e_143k}
+    \caption{Step 143k}
+  \end{subfigure}
+  \caption{View E at two steps, on fixed axes. By step 143k the
+  \hook{mlp\_down\_in} points (gold diamonds) move up and to the right; the
+  highest, layer 4, has a relative error of 0.63.}
+  \label{fig:viewe}
+\end{figure}
+
+View E (\cref{fig:viewe}) answers T5: does outlier severity explain INT8
+error? It is a scatter plot with one point per (layer, hook): $x$ is the
+ratio of the largest channel maximum to the median channel maximum (log),
+which measures how much one channel dominates the quantization scale, and
+$y$ is the relative output error under W8A8. A scatter plot is the standard
+encoding for a relationship between two quantitative variables. Hook is
+encoded by both color and shape, because four hues on a scatter plot are
+hard to tell apart and color-blind users need a second channel.
+
+The axes are fixed over all steps. When the step changes, points glide to
+their new positions with a short transition, so a point that moves reflects
+a change in the data, not in the axes. Hovering a point shows its A8 and W8
+errors, which tests the core claim directly: if activation outliers cause
+the damage, A8 error should match W8A8 while W8 stays small. Brushing a
+group of points highlights those layers in View A (R5).
+
+\subsection{Walkthrough and Preliminary Findings}
+\label{sec:findings}
+The following path through the views, all on real data, shows how the
+linked views answer our tasks together. We report it as a prototype
+finding, not a validated result.
+\begin{enumerate}
+  \item \emph{When (A).} For \hook{qkv\_in}, the largest kurtosis over
+        layers is 2.9 at step 5k, 31 at 10k, and 145 at 30k. The perplexity
+        ratio is 1.06 at 8k and 1.15 at 30k, then rises to 2.40 at 143k.
+        Outliers appear well before they become expensive. Kurtosis of
+        \hook{qkv\_in} peaks at 197 around step 50k and then falls to 125,
+        while the perplexity ratio keeps rising.
+  \item \emph{Where (B).} Clicking step 143k shows 756 of 1024
+        \hook{qkv\_in} channels above 6 in at least one layer, against one
+        channel at step 1k. A few, such as 357 (21 of 24 layers) and 728
+        (18 layers), form stripes.
+  \item \emph{How (C).} Clicking the 357 stripe shows that in layer 8 it
+        sits near 4 until step 1k and crosses 6 between steps 1k and 2k
+        (4.7 to 6.3), reaching about 9 at step 3k. This falls in the early
+        part of training where prior work reports
+        emergence~\cite{he2024outlier, nrusimha2024mitigating}.
+  \item \emph{Why (D).} At step 10k, the first token of each window has a
+        mean $|x|$ of 14.8 on this channel, against 7.2 or less for every
+        other category. Our windows start at random offsets without a
+        beginning-of-sequence token, so this is a position effect, not a
+        particular word. This is consistent with reports that massive
+        activations concentrate on the first token~\cite{sun2024massive}.
+  \item \emph{Cost (E).} At step 143k the worst point is
+        \hook{mlp\_down\_in} in layer 4, with a W8A8 error of 0.627. With
+        only activations quantized the error is also 0.627; with only
+        weights quantized it is 0.009. The other three hooks stay below 0.10.
+\end{enumerate}
+The last point is the surprise. The error comes from activations, as
+expected, but the worst hook is the MLP down-projection input, which prior
+work reports as free of outlier channels~\cite{nrusimha2024mitigating}, and
+not the residual-stream hooks. This is what our pilot's third check had
+flagged. We report it as a finding rather than adjusting the check. A second
+model size would show whether it is specific to Pythia-410M
+(\cref{sec:plans}).
+
+% ---------------------------------------------------------------------------
+\section{Development Progress}
+\label{sec:progress}
+
+\paragraph{Repository.}
+The code, the data contract, and instructions to run the prototype are at
+\repo. With the dataset in place, \texttt{uv run oee serve} starts a local
+server, and \texttt{?data=pythia-410m} selects the real dataset.
+
+\begin{table}[tb]
+  \caption{Planned core functions and their status. 15 of 16 are
+  implemented and run on the full Pythia-410M dataset; one is partly done.}
+  \label{tab:progress}
+  \small
+  \begin{tabularx}{\columnwidth}{@{}Xl@{}}
+    \toprule
+    \textbf{Core function} & \textbf{Status} \\
+    \midrule
+    \multicolumn{2}{@{}l}{\emph{Pipeline}} \\
+    Probe set from random pile-10k windows & done \\
+    Per-channel max, RMS, max without position 0 & done \\
+    Token triggers for 16 tracked channels & done \\
+    Simulated W8A8 error with A8 / W8 split & done \\
+    Full-precision and W8A8 perplexity & done \\
+    Week-1 pilot (go / no-go) & done \\
+    Resumable run over all 26 checkpoints & done \\
+    Data contract, validator, mock dataset & done \\
+    \midrule
+    \multicolumn{2}{@{}l}{\emph{Interface}} \\
+    View A: emergence overview & done \\
+    View B: channel $\times$ layer matrix & done \\
+    View C: channel trajectory & done \\
+    View D: token view & done \\
+    View E: quantization impact & done \\
+    Global controls: hook, step slider, play, hide position 0 & done \\
+    Click-to-select linking across all views & done \\
+    Brushing in E highlights layers in A and B & partial (A only) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\paragraph{Implemented functionality.}
+\Cref{tab:progress} lists the 16 core functions from our plan: the
+pipeline steps and views of weeks 1 to 4 in our proposal's timeline. 15 are
+implemented and working on the full dataset, well above the required 60\%.
+The one partial function is brushing in View E, which highlights layers in
+View A but not yet in View B. The screenshots in this report
+(\cref{fig:teaser,fig:viewa,fig:viewb,fig:viewc,fig:viewd,fig:viewe}) are
+all from the running prototype on real data. The pipeline has 39 unit tests,
+which compare the statistics and fake quantization against hand-computed
+NumPy values. Continuous integration runs them, the linter, a check that the
+mock dataset matches the contract, and a syntax check of every JavaScript
+module on each push.
+
+\paragraph{Completed tasks.}
+\begin{itemize}
+  \item Repository, data contract, shared hook framework, mock data, and CI.
+  \item Pilot on Pythia-14M and 410M; model size and tracked channels fixed.
+  \item Full extraction of all 26 checkpoints: statistics, token triggers,
+        quantization error, and perplexity (161\,MB dataset that passes
+        \texttt{oee validate}).
+  \item All five views on real data, linked through the shared state, with
+        global controls.
+  \item Prototype presentation.
+\end{itemize}
+
+\paragraph{Remaining tasks.}
+\begin{itemize}
+  \item Highlight the layers brushed in View E in View B as well.
+  \item Write up the comparison with published results, including the
+        \hook{mlp\_down\_in} result.
+  \item Follow-up feedback session with the lab, using the prototype.
+  \item Polish: empty states, legends, and a check of the light theme.
+  \item Publish the final dataset with the repository.
+  \item Final report and demo.
+\end{itemize}
+
+\paragraph{Changes from the proposal.}
+Building on real data led to a few changes. View B shows non-residual hooks
+with a warning instead of hiding them, because counting outliers per layer
+is still useful there. View D gained the Deviation and Training / This-step
+toggles. View B shows at most 64 rows, ordered by peak over training. We
+did not need the larger fallback model. The dataset is larger than our
+estimate (161\,MB instead of about 60\,MB), mostly because of the per-step
+token activations.
+
+% ---------------------------------------------------------------------------
+\section{Development Plans}
+\label{sec:plans}
+
+\begin{table}[tb]
+  \caption{Division of work between the two tracks, as carried out.}
+  \label{tab:tracks}
+  \small
+  \begin{tabularx}{\columnwidth}{@{}lXX@{}}
+    \toprule
+     & \textbf{Track 1: Channels \& Tokens} & \textbf{Track 2: Emergence \& Quantization} \\
+    \midrule
+    Owner   & Saharsh & Vasudev \\
+    Backend & Probe set; per-channel statistics; token triggers
+            & W8A8 quantization and error; perplexity; pilot; full run \\
+    Views   & B, C, D & A, E, app shell and controls \\
+    Next    & E brush in B; token findings vs.\ literature; polish of B--D
+            & Emergence and error findings vs.\ literature; second model
+              size; polish of A, E \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{table}[tb]
+  \caption{Remaining timeline.}
+  \label{tab:timeline}
+  \small
+  \begin{tabularx}{\columnwidth}{@{}lX@{}}
+    \toprule
+    \textbf{Week} & \textbf{Milestone} \\
+    \midrule
+    5 & E brush highlights layers in B; follow-up feedback session with the
+        lab; polish from feedback (legends, empty states, light theme) \\
+    6 & Comparison with published results written up; dataset published;
+        final report and demo \\
+    Stretch & Per-token and SmoothQuant-style schemes in View E; a second
+        model size to confirm the \hook{mlp\_down\_in} result \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+We keep the two-track split (\cref{tab:tracks}), with each of us owning a
+full slice from extraction to views, and merge to the main branch at least
+weekly. \Cref{tab:timeline} lists the remaining milestones. The follow-up
+session will test whether the prototype answers the questions our users
+raised: which steps need intervention, which layers need per-token scaling,
+and which tokens are responsible. Per-token quantization in View E is the
+stretch goal that addresses the second question directly. The main risk is
+that the \hook{mlp\_down\_in} result is specific to Pythia-410M; running the
+pipeline on a second size, which needs no code changes, is how we will
+check it.
+
+% ---------------------------------------------------------------------------
+\section{AI Interaction Logs and Reflections}
+
+\paragraph{How we used AI.}
+We used Claude (through Claude Code) throughout the project. It scaffolded
+the repository, the data contract, and the shared code; wrote first drafts
+of the collectors, the run script, and the D3 views from our plan;
+summarized related papers; and drafted the project plan, the proposal, the
+prototype slides, and the structure and first draft of this report. For
+this report it also checked each number against the dataset.
+
+\paragraph{Benefits.}
+The main benefit was speed. Each of us could build a complete slice, from
+extraction code to a linked D3 view, in a few weeks. It also caught design
+problems we had missed, such as the fact that channel indices are
+comparable across layers for only two of the four hooks.
+
+\paragraph{Limitations and challenges.}
+The AI's errors were plausible rather than obvious, which made them easy to
+miss.
+\begin{itemize}
+  \item Its first plan selected the top 10 channels at each step, so a
+        channel clicked in View B often had no token data at the current
+        step. We replaced this with one fixed list of 16 tracked channels.
+  \item It first drew cross-layer stripes for all four hooks, although only
+        two share channel coordinates.
+  \item Its pilot check assumed \hook{mlp\_down\_in} would be tame, an
+        expectation from the literature that our data contradicted.
+  \item Its Colab instructions twice failed: they used a stale archive of
+        the code, and tried to clone our private repository.
+\end{itemize}
+
+\paragraph{How we evaluated, verified, and modified AI output.}
+No AI output was used without an independent check. The numeric code is
+unit-tested against hand-computed NumPy values. Every dataset is checked by
+the contract validator, and we read every view on real data. We compared
+the full run with published emergence timing, checked every citation
+against the original paper, and reported the failed pilot check as a
+finding rather than tuning it away. Where the AI was wrong we changed the
+design, as in the examples above. Following the course policy, each of us
+submits our own AI interaction logs with this report.
+
+% ---------------------------------------------------------------------------
+% References are inline (no .bib file to track). VIS style: sorted
+% alphabetically by first author's last name, abbrv-doi formatting.
+\begin{thebibliography}{10}
+
+\bibitem{biderman2023pythia}
+S.~Biderman, H.~Schoelkopf, Q.~Anthony, et~al.
+\newblock Pythia: A suite for analyzing large language models across training
+  and scaling.
+\newblock In \emph{Proc.\ ICML}, 2023. arXiv:2304.01373.
+
+\bibitem{boggust2025compress}
+A.~Boggust et~al.
+\newblock Compress and Compare: Interactively evaluating efficiency and
+  behavior across {ML} model compression experiments.
+\newblock \emph{IEEE Transactions on Visualization and Computer Graphics},
+  2025. arXiv:2408.03274.
+
+\bibitem{bondarenko2023quantizable}
+Y.~Bondarenko, M.~Nagel, and T.~Blankevoort.
+\newblock Quantizable transformers: Removing outliers by helping attention
+  heads do nothing.
+\newblock In \emph{Proc.\ NeurIPS}, 2023.
+
+\bibitem{brehmer2013typology}
+M.~Brehmer and T.~Munzner.
+\newblock A multi-level typology of abstract visualization tasks.
+\newblock \emph{IEEE Transactions on Visualization and Computer Graphics},
+  19(12):2376--2385, 2013.
+
+\bibitem{dettmers2022llmint8}
+T.~Dettmers, M.~Lewis, Y.~Belkada, and L.~Zettlemoyer.
+\newblock {LLM.int8()}: 8-bit matrix multiplication for transformers at scale.
+\newblock In \emph{Proc.\ NeurIPS}, 2022. arXiv:2208.07339.
+
+\bibitem{he2024outlier}
+B.~He et~al.
+\newblock Understanding and minimising outlier features in transformer
+  training.
+\newblock In \emph{Proc.\ NeurIPS}, 2024. arXiv:2405.19279.
+
+\bibitem{hohman2019visual}
+F.~Hohman, M.~Kahng, R.~Pienta, and D.~H. Chau.
+\newblock Visual analytics in deep learning: An interrogative survey for the
+  next frontiers.
+\newblock \emph{IEEE Transactions on Visualization and Computer Graphics},
+  25(8):2674--2693, 2019.
+
+\bibitem{kovaleva2021bert}
+O.~Kovaleva et~al.
+\newblock {BERT} busters: Outlier dimensions that disrupt transformers.
+\newblock In \emph{Findings of ACL}, 2021. arXiv:2105.06990.
+
+\bibitem{macocco2025outlier}
+I.~Macocco, N.~Graichen, G.~Boleda, and M.~Baroni.
+\newblock Not a nuisance but a useful heuristic: Outlier dimensions favor
+  frequent tokens in language models.
+\newblock arXiv:2503.21718, 2025.
+
+\bibitem{nrusimha2024mitigating}
+A.~Nrusimha et~al.
+\newblock Mitigating the impact of outlier channels for language model
+  quantization with activation regularization.
+\newblock arXiv:2404.03605, 2024.
+
+\bibitem{pezzotti2018deepeyes}
+N.~Pezzotti, T.~H{\"o}llt, J.~van Gemert, B.~P.~F. Lelieveldt, E.~Eisemann,
+  and A.~Vilanova.
+\newblock {DeepEyes}: Progressive visual analytics for designing deep neural
+  networks.
+\newblock \emph{IEEE Transactions on Visualization and Computer Graphics},
+  24(1):98--108, 2018.
+
+\bibitem{puccetti2022outlier}
+G.~Puccetti et~al.
+\newblock Outlier dimensions that disrupt transformers are driven by frequency.
+\newblock In \emph{Findings of EMNLP}, 2022. arXiv:2205.11380.
+
+\bibitem{roberts2007cmv}
+J.~C. Roberts.
+\newblock State of the art: Coordinated \& multiple views in exploratory
+  visualization.
+\newblock In \emph{Proc.\ Coordinated and Multiple Views in Exploratory
+  Visualization (CMV)}, pp.\ 61--71, 2007.
+
+\bibitem{strobelt2018lstmvis}
+H.~Strobelt, S.~Gehrmann, H.~Pfister, and A.~M. Rush.
+\newblock {LSTMVis}: A tool for visual analysis of hidden state dynamics in
+  recurrent neural networks.
+\newblock \emph{IEEE Transactions on Visualization and Computer Graphics},
+  24(1):667--676, 2018.
+
+\bibitem{sun2024massive}
+M.~Sun, X.~Chen, J.~Z. Kolter, and Z.~Liu.
+\newblock Massive activations in large language models.
+\newblock In \emph{Proc.\ COLM}, 2024.
+
+\bibitem{xiao2023smoothquant}
+G.~Xiao et~al.
+\newblock {SmoothQuant}: Accurate and efficient post-training quantization for
+  large language models.
+\newblock In \emph{Proc.\ ICML}, 2023. arXiv:2211.10438.
+
+\bibitem{xiao2024attention}
+G.~Xiao et~al.
+\newblock Efficient streaming language models with attention sinks.
+\newblock In \emph{Proc.\ ICLR}, 2024. arXiv:2309.17453.
+
+\end{thebibliography}
+
+\end{document}

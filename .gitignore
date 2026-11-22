@@ -39,3 +39,5 @@ build/
 # https://github.com/ieeevgtc/tvcg-journal-latex (see docs/proposal/proposal.tex)
 /docs/proposal/vgtc.cls
 /docs/proposal/diamondrule.pdf
+/docs/prototype/vgtc.cls
+/docs/prototype/diamondrule.pdf
