@@ -4,11 +4,11 @@
 // state.hidePos0). Rows are ordered by each channel's peak over *all* steps, so playing
 // through training adds and removes rows without reshuffling them. The color domain is
 // fixed per hook across steps, so growth shows as darkening. The selected channel is
-// always shown. Cells above the threshold are outlined, so the layers where a channel is an
-// outlier stand out. Cells are drawn on a <canvas>; axes, labels and highlights are SVG.
+// always shown; small dots mark its cells above the threshold, and the threshold is marked
+// on the color bar. Cells are drawn on a <canvas>; axes, labels and highlights are SVG.
 // For non-residual hooks a note says rows are not the same coordinate across layers.
 // Interactions: click row label -> state.set({channel}); click cell -> also set layer.
-import { magnitudeScale, OUTLIER_OUTLINE } from "../colors.js";
+import { magnitudeScale } from "../colors.js";
 import { formatStep } from "../scales.js";
 import { showTooltip, hideTooltip } from "../tooltip.js";
 
@@ -81,6 +81,7 @@ export function createChannelMatrixView(el, { data, state }) {
     .attr("stroke-width", 1.5).style("pointer-events", "none");
   const cellMark = g.append("rect").attr("fill", "none").attr("stroke", "var(--text-primary)")
     .attr("stroke-width", 1.5).style("pointer-events", "none");
+  const aboveDots = g.append("g").style("pointer-events", "none");
   const overlay = g.append("rect").attr("width", innerW).attr("height", PLOT_H)
     .attr("fill", "transparent").style("cursor", "pointer");
 
@@ -158,19 +159,9 @@ export function createChannelMatrixView(el, { data, state }) {
         ctx.fillRect(x(layer), r * rowH, x.bandwidth(), rowH - gap);
       }
     });
-    // Outline the cells above the threshold, inset so neighbours' outlines don't merge.
-    ctx.strokeStyle = OUTLIER_OUTLINE;
-    ctx.lineWidth = 1.5;
-    rows.forEach((c, r) => {
-      for (let layer = 0; layer < data.nLayers; layer++) {
-        if (layerVecs[layer][c] > threshold) {
-          ctx.strokeRect(x(layer) + 0.75, r * rowH + 0.75, x.bandwidth() - 1.5, rowH - gap - 1.5);
-        }
-      }
-    });
 
     drawLabels(rows, rowH, sel);
-    drawSelection(s, rows, rowH, sel);
+    drawSelection(s, rows, rowH, sel, layerVecs);
     drawLegend(color, lo, hi, stat);
   }
 
@@ -198,8 +189,14 @@ export function createChannelMatrixView(el, { data, state }) {
 
   const isTokenHook = () => data.tokenViewHooks.includes(current.hook);
 
-  function drawSelection(s, rows, rowH, sel) {
+  function drawSelection(s, rows, rowH, sel, layerVecs) {
     const r = sel == null ? -1 : rows.indexOf(sel);
+    // Selected row only: a small dot in each cell above the threshold.
+    const above = r < 0 ? [] : d3.range(data.nLayers).filter((l) => layerVecs[l][sel] > threshold);
+    aboveDots.selectAll("circle").data(above).join("circle")
+      .attr("cx", (l) => x(l) + x.bandwidth() / 2).attr("cy", r * rowH + rowH / 2)
+      .attr("r", Math.min(3, rowH / 3)).attr("fill", "#fff")
+      .attr("stroke", "var(--text-primary)").attr("stroke-width", 0.75);
     if (r < 0) {
       rowMark.style("display", "none");
       cellMark.style("display", "none");
@@ -215,34 +212,30 @@ export function createChannelMatrixView(el, { data, state }) {
   function drawLegend(color, lo, hi, stat) {
     legend.selectAll("*").remove();
     defs.selectAll("*").remove();
-    const gh = Math.min(PLOT_H - 80, 300), gw = 14;
+    const gh = PLOT_H, gw = 14;
     const grad = defs.append("linearGradient").attr("id", "matrix-grad")
       .attr("x1", 0).attr("y1", 1).attr("x2", 0).attr("y2", 0);
     for (let i = 0; i <= 16; i++) {
       const t = i / 16;
       grad.append("stop").attr("offset", t).attr("stop-color", color(lo * Math.pow(hi / lo, t)));
     }
-    legend.append("rect").attr("y", 14).attr("width", gw).attr("height", gh)
-      .attr("fill", "url(#matrix-grad)");
-    const ys = d3.scaleLog().domain([lo, hi]).range([14 + gh, 14]);
+    legend.append("rect").attr("width", gw).attr("height", gh).attr("fill", "url(#matrix-grad)");
+    const ys = d3.scaleLog().domain([lo, hi]).range([gh, 0]);
     legend.append("g").attr("class", "axis").attr("transform", `translate(${gw},0)`)
       .call(d3.axisRight(ys).ticks(4, "~g").tickSizeOuter(0));
-    legend.append("text").attr("class", "axis-title").attr("y", 0).text("Max Abs");
+    legend.append("text").attr("class", "axis-title").attr("y", -8).text("Max Abs");
     if (stat === "max_abs_nopos0") {
-      legend.append("text").attr("class", "chart-note").attr("y", 32 + gh).text("pos ≥ 1");
+      legend.append("text").attr("class", "chart-note").attr("y", gh + 20).text("pos ≥ 1");
     }
-    // Threshold mark on the color bar, and a key for the cell outlines.
+    // Threshold mark on the color bar: shades above the line pass the threshold.
     if (threshold > lo && threshold < hi) {
-      legend.append("line").attr("x1", -3).attr("x2", gw + 3)
+      legend.append("line").attr("x1", -4).attr("x2", gw + 4)
         .attr("y1", ys(threshold)).attr("y2", ys(threshold))
-        .attr("stroke", OUTLIER_OUTLINE).attr("stroke-width", 2);
+        .attr("stroke", "var(--text-primary)").attr("stroke-width", 2);
+      legend.append("text").attr("class", "chart-note").attr("x", gw + 9).attr("y", ys(threshold))
+        .attr("dy", "0.35em").style("fill", "var(--text-primary)").style("font-weight", 600)
+        .text(d3.format("~g")(threshold));
     }
-    const key = legend.append("g")
-      .attr("transform", `translate(0,${14 + gh + (stat === "max_abs_nopos0" ? 34 : 22)})`);
-    key.append("rect").attr("width", 14).attr("height", 12).attr("fill", "none")
-      .attr("stroke", OUTLIER_OUTLINE).attr("stroke-width", 2);
-    key.append("text").attr("class", "chart-note").attr("x", 20).attr("y", 10)
-      .text(`> ${d3.format("~g")(threshold)}`);
   }
 
   // --- hover / click on cells

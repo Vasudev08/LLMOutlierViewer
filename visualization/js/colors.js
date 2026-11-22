@@ -36,10 +36,6 @@ export function categoryColor(categories, category) {
   return categorical(categories.indexOf(category));
 }
 
-/** Outline for cells above the user's outlier threshold (View B). Orange reads against the
- *  whole blue magnitude ramp. */
-export const OUTLIER_OUTLINE = "#f76707";
-
 /** Reference line / threshold color: use CSS var so it follows the theme. */
 export const cssVar = (name) =>
   getComputedStyle(document.documentElement).getPropertyValue(name).trim();
