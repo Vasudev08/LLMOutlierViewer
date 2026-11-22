@@ -18,9 +18,10 @@ export function magnitudeScale(domain) {
   return d3.scaleSequentialLog(interp).domain(domain).clamp(true);
 }
 
-/** Signed values (token activations). Symmetric around 0; gray midpoint reads as "nothing". */
+/** Signed values (token activations). Symmetric around 0; gray midpoint reads as "nothing",
+ *  dark enough to show token boundaries against the panel. */
 export function divergingScale(maxAbs) {
-  const mid = isDark() ? "#383835" : "#f0efec";
+  const mid = isDark() ? "#383835" : "#e2e1dc";
   const interp = d3.piecewise(d3.interpolateLab, ["#2a78d6", mid, "#e34948"]);
   return d3.scaleDiverging(interp).domain([-maxAbs, 0, maxAbs]).clamp(true);
 }
@@ -34,6 +35,10 @@ export function categorical(i) {
 export function categoryColor(categories, category) {
   return categorical(categories.indexOf(category));
 }
+
+/** Outline for cells above the user's outlier threshold (View B). Orange reads against the
+ *  whole blue magnitude ramp. */
+export const OUTLIER_OUTLINE = "#f76707";
 
 /** Reference line / threshold color: use CSS var so it follows the theme. */
 export const cssVar = (name) =>

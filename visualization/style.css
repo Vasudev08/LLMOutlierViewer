@@ -1,5 +1,8 @@
 /* Theme tokens. Views must use these variables, never raw hex, so light/dark swap in one place.
-   Data colors live in js/colors.js. */
+   index.html pins data-theme="light" so colors look the same on every machine; the dark
+   tokens below are kept for anyone who removes the pin. Data colors live in js/colors.js.
+   Type scale: 13px ticks and chart notes, 14px controls and tooltips, 15px axis titles,
+   16px token text, 17px panel titles. */
 :root {
   color-scheme: light;
   --surface-0: #f4f3f0;      /* page */
@@ -44,7 +47,7 @@
 * { box-sizing: border-box; }
 body {
   margin: 0;
-  font: 14px/1.4 var(--font);
+  font: 15px/1.4 var(--font);
   background: var(--surface-0);
   color: var(--text-primary);
 }
@@ -54,14 +57,14 @@ body {
   align-items: end; justify-content: space-between;
   padding: 16px 20px 8px;
 }
-h1 { font-size: 20px; margin: 0; }
+h1 { font-size: 24px; margin: 0; }
 .subtitle { margin: 2px 0 0; color: var(--text-secondary); }
 .controls { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
-.controls label { display: flex; gap: 6px; align-items: center; color: var(--text-secondary); }
+.controls label { display: flex; gap: 6px; align-items: center; color: var(--text-secondary); font-size: 15px; }
 .step-control input { width: min(320px, 60vw); }
 #step-label { font-family: var(--mono); color: var(--text-primary); min-width: 6ch; }
 
-/* Layout: A spans the top; B | C in the middle; D | E at the bottom. */
+/* Layout: A has the top row to itself; B | C in the middle; D | E at the bottom. */
 .grid {
   display: grid; gap: 12px; padding: 8px 20px 20px;
   grid-template-columns: 1fr 1fr;
@@ -77,11 +80,11 @@ h1 { font-size: 20px; margin: 0; }
   padding: 12px 14px;
   min-width: 0;
 }
-.panel h2 { font-size: 14px; font-weight: 600; margin: 0 0 8px; color: var(--text-secondary); }
+.panel h2 { font-size: 17px; font-weight: 700; margin: 0 0 10px; color: var(--text-primary); }
 .view-body { min-height: 220px; position: relative; }
 
 /* Shared chart styling: recessive axes and grid. */
-.axis text { fill: var(--text-secondary); font-size: 11px; }
+.axis text { fill: var(--text-secondary); font-size: 13px; }
 .axis path, .axis line { stroke: var(--border); }
 .gridline line { stroke: var(--grid); }
 
@@ -89,8 +92,9 @@ h1 { font-size: 20px; margin: 0; }
   position: fixed; pointer-events: none; z-index: 10;
   background: var(--surface-1); color: var(--text-primary);
   border: 1px solid var(--border); border-radius: 6px;
-  padding: 6px 8px; font-size: 12px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.15);
+  padding: 8px 10px; font-size: 14px; line-height: 1.5; box-shadow: 0 2px 8px rgb(0 0 0 / 0.15);
 }
+.tooltip b { font-weight: 700; }
 
 .controls button {
   font: inherit; color: var(--text-primary); background: var(--surface-1);
@@ -98,39 +102,42 @@ h1 { font-size: 20px; margin: 0; }
 }
 .controls button:hover { border-color: var(--accent); }
 
-/* In-view header (Views B and C): view-specific controls and status. */
+/* In-view header (Views B, C and D): view-specific controls and status. */
 .view-header {
-  display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center;
-  font-size: 12px; color: var(--text-secondary); margin-bottom: 4px;
+  display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center;
+  font-size: 14px; color: var(--text-secondary); margin-bottom: 6px;
 }
 .view-header label { display: flex; gap: 6px; align-items: center; }
-.view-header input { width: 140px; }
-.view-title { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.view-header input { width: 160px; }
+.view-title { font-size: 15px; font-weight: 600; color: var(--text-primary); }
 .matrix-threshold { font-family: var(--mono); color: var(--text-primary); min-width: 3ch; }
 .matrix-count { color: var(--text-muted); }
-.view-note { font-size: 12px; color: var(--text-muted); margin: 0 0 4px; }
+.view-note { font-size: 14px; color: var(--text-muted); margin: 0 0 6px; }
 
 /* Segmented toggle (View C: Max / RMS). */
 .toggle { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
 .toggle button {
-  font: inherit; font-size: 12px; color: var(--text-secondary); background: var(--surface-1);
-  border: 0; padding: 2px 10px; cursor: pointer;
+  font: inherit; font-size: 14px; color: var(--text-secondary); background: var(--surface-1);
+  border: 0; padding: 3px 12px; cursor: pointer;
 }
 .toggle button + button { border-left: 1px solid var(--border); }
 .toggle button[aria-pressed="true"] { background: var(--accent); color: #fff; }
 
-/* Axis titles (View B for now; Views A and E may adopt it later). */
-.axis-title { fill: var(--text-primary); font-size: 13px; font-weight: 600; }
+/* Chart text shared by every view: axis and legend titles, annotations, empty-state text. */
+.axis-title { fill: var(--text-primary); font-size: 15px; font-weight: 600; }
+.chart-note { fill: var(--text-secondary); font-size: 13px; }
+.chart-empty { fill: var(--text-muted); font-size: 15px; }
 
 /* View D: token text, category bars, trigger list. */
 .token-legend { overflow: visible; }
+.token-legend-box { display: inline-flex; gap: 6px; align-items: center; }
 .token-text {
-  position: relative; max-height: 280px; overflow-y: auto;
+  position: relative; max-height: 340px; overflow-y: auto;
   border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; margin-bottom: 10px;
-  font-size: 13px; line-height: 1.7;
+  font-size: 16px; line-height: 1.75;
 }
 .passage + .passage { margin-top: 10px; padding-top: 6px; border-top: 1px solid var(--grid); }
-.passage-label { font-size: 11px; color: var(--text-muted); }
+.passage-label { font-size: 13px; color: var(--text-muted); }
 .passage-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .passage-text span { border-radius: 2px; cursor: default; }
 .passage-text span:hover { outline: 1px solid var(--text-primary); }
@@ -142,13 +149,13 @@ h1 { font-size: 20px; margin: 0; }
 }
 .token-lower { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
 @media (max-width: 1200px) { .token-lower { grid-template-columns: minmax(0, 1fr); } }
-.token-subtitle { font-size: 12px; font-weight: 600; color: var(--text-secondary); margin-bottom: 4px; }
-.bar-label, .bar-value { fill: var(--text-secondary); font-size: 11px; }
+.token-subtitle { font-size: 15px; font-weight: 600; color: var(--text-primary); margin-bottom: 6px; }
+.bar-label, .bar-value { fill: var(--text-secondary); font-size: 14px; }
 .trigger-list {
-  margin: 0; padding-left: 26px; max-height: 200px; overflow-y: auto;
-  font-size: 12px; color: var(--text-secondary);
+  margin: 0; padding-left: 30px; max-height: 260px; overflow-y: auto;
+  font-size: 14px; color: var(--text-secondary);
 }
-.trigger-list li { padding: 1px 0; white-space: nowrap; }
+.trigger-list li { padding: 2px 0; white-space: nowrap; }
 .trigger-list li > * { vertical-align: middle; }
 .trigger-list li.linked { cursor: pointer; }
 .trigger-list li.linked:hover .trigger-token { outline: 1px solid var(--accent); }
@@ -164,7 +171,7 @@ h1 { font-size: 20px; margin: 0; }
 .trigger-list li.linked .trigger-where { color: var(--accent); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .chip {
-  font: inherit; font-family: var(--mono); font-size: 12px; color: var(--text-primary);
+  font: inherit; font-family: var(--mono); font-size: 14px; color: var(--text-primary);
   background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px;
   padding: 1px 9px; cursor: pointer;
 }

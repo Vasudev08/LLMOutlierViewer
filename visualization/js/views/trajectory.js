@@ -10,16 +10,20 @@
 import { stepScale, stepAxis, stepCenter, formatStep } from "../scales.js";
 import { showTooltip, hideTooltip } from "../tooltip.js";
 
-const W = 560;
-const H = 380;
-const M = { top: 10, right: 44, bottom: 44, left: 62 };
+const MIN_W = 480;
+const H = 520;
+const M = { top: 14, right: 52, bottom: 52, left: 72 };
 const OUTLIER_THRESHOLD = 6;
 const MODES = [
   { key: "max", label: "Max" },
   { key: "rms", label: "RMS" },
 ];
 
+// Kept outside the view so it survives the re-mount on window resize.
+let mode = "max";
+
 export function createTrajectoryView(el, { data, state }) {
+  const W = Math.max(MIN_W, Math.floor(el.clientWidth));
   const innerW = W - M.left - M.right;
   const innerH = H - M.top - M.bottom;
   const root = d3.select(el);
@@ -28,7 +32,6 @@ export function createTrajectoryView(el, { data, state }) {
   // --- header: channel title and Max / RMS toggle
   const header = root.append("div").attr("class", "view-header");
   const title = header.append("span").attr("class", "view-title");
-  let mode = "max";
   const toggle = header.append("div").attr("class", "toggle").attr("role", "group")
     .attr("aria-label", "Statistic");
   toggle.selectAll("button").data(MODES).join("button").attr("type", "button")
@@ -39,8 +42,8 @@ export function createTrajectoryView(el, { data, state }) {
     });
   const note = root.append("p").attr("class", "view-note");
 
-  const svg = root.append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("width", "100%")
-    .style("max-width", `${W}px`).style("display", "block");
+  const svg = root.append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("width", W)
+    .style("display", "block");
   const g = svg.append("g").attr("transform", `translate(${M.left},${M.top})`);
 
   const x = stepScale(data.steps, [0, innerW]);
@@ -52,23 +55,22 @@ export function createTrajectoryView(el, { data, state }) {
   const yAxis = g.append("g").attr("class", "axis");
   g.append("g").attr("class", "axis").attr("transform", `translate(0,${innerH})`)
     .call(stepAxis(x));
-  g.append("text").attr("class", "axis-title").attr("x", innerW / 2).attr("y", innerH + 38)
+  g.append("text").attr("class", "axis-title").attr("x", innerW / 2).attr("y", innerH + 44)
     .attr("text-anchor", "middle").text("Training step");
   const yTitle = g.append("text").attr("class", "axis-title").attr("transform", "rotate(-90)")
-    .attr("x", -innerH / 2).attr("y", -46).attr("text-anchor", "middle");
+    .attr("x", -innerH / 2).attr("y", -52).attr("text-anchor", "middle");
 
   const refLine = g.append("g");
   refLine.append("line").attr("x1", 0).attr("x2", innerW)
     .attr("stroke", "var(--text-muted)").attr("stroke-dasharray", "4 3");
-  refLine.append("text").attr("x", innerW - 2).attr("dy", "-0.35em").attr("text-anchor", "end")
-    .style("fill", "var(--text-muted)").style("font-size", "11px")
-    .text(`outlier threshold (${OUTLIER_THRESHOLD})`);
+  refLine.append("text").attr("class", "chart-note").attr("x", 4).attr("dy", "-0.4em")
+    .text(`Outlier threshold (${OUTLIER_THRESHOLD})`);
 
   const stepMark = g.append("line").attr("y1", 0).attr("y2", innerH)
     .attr("stroke", "var(--text-secondary)").attr("stroke-width", 1);
   const lines = g.append("g").attr("fill", "none").style("pointer-events", "none");
-  const endLabel = g.append("text").attr("dx", 6).attr("dy", "0.35em")
-    .style("fill", "var(--accent)").style("font-size", "11px").style("font-weight", 600);
+  const endLabel = g.append("text").attr("class", "chart-note").attr("dx", 6).attr("dy", "0.35em")
+    .style("fill", "var(--accent)").style("font-weight", 600);
   const crosshair = g.append("line").attr("y1", 0).attr("y2", innerH)
     .attr("stroke", "var(--text-muted)").attr("stroke-dasharray", "2 2")
     .style("pointer-events", "none").style("display", "none");
@@ -85,7 +87,7 @@ export function createTrajectoryView(el, { data, state }) {
 
   const statFor = (s) => (mode === "rms" ? "rms" : s.hidePos0 ? "max_abs_nopos0" : "max_abs");
   const statLabel = (stat) =>
-    ({ max_abs: "Max |x|", max_abs_nopos0: "Max |x| (pos ≥ 1)", rms: "RMS" })[stat];
+    ({ max_abs: "Max Abs", max_abs_nopos0: "Max Abs (pos ≥ 1)", rms: "RMS" })[stat];
 
   function showMessage(text) {
     current = null;
@@ -98,8 +100,8 @@ export function createTrajectoryView(el, { data, state }) {
     toggle.selectAll("button").attr("aria-pressed", (m) => String(m.key === mode));
     const hook = data.hook(s.hook);
     title.text(s.channel == null ? "No channel selected"
-      : `Channel ${s.channel} · ${s.hook}` +
-        (data.tokenViewHooks.includes(s.hook) && data.isTracked(s.channel) ? " · tracked" : ""));
+      : `Channel ${s.channel}` + (s.layer == null ? "" : ` · Layer ${s.layer} highlighted`) +
+        (data.tokenViewHooks.includes(s.hook) && data.isTracked(s.channel) ? " · Tracked" : ""));
     if (s.channel == null) return showMessage("Select a channel in View B.");
     if (!hook.residual) {
       return showMessage("Not a residual-stream hook: channel c in one layer is unrelated to " +
@@ -193,9 +195,9 @@ export function createTrajectoryView(el, { data, state }) {
       }
       const s = state.get();
       const sel = s.layer != null && s.layer !== p.layer
-        ? `<br>layer ${s.layer} (selected): ${current.series[s.layer][p.i].toFixed(2)}` : "";
-      showTooltip(e, `step ${formatStep(p.step)} · layer ${p.layer}` +
-        `<br>${statLabel(current.stat)}: ${p.value.toFixed(2)}${sel}`);
+        ? `<br>Layer ${s.layer} (selected) = ${current.series[s.layer][p.i].toFixed(2)}` : "";
+      showTooltip(e, `<b>Step ${formatStep(p.step)} · Layer ${p.layer}</b>` +
+        `<br>${statLabel(current.stat)} = ${p.value.toFixed(2)}${sel}`);
     })
     .on("mouseleave", () => {
       hideTooltip();
@@ -211,8 +213,8 @@ export function createTrajectoryView(el, { data, state }) {
 
   render(state.get());
   state.subscribe((s, changed) => {
-    if (["channel", "hook", "hidePos0"].some((k) => changed.has(k))) return render(s);
-    if (changed.has("layer")) drawLines(s);
+    // The layer is in the title too, so a layer change re-renders (the stats are cached).
+    if (["channel", "hook", "hidePos0", "layer"].some((k) => changed.has(k))) return render(s);
     if (changed.has("step") || changed.has("stepRange")) drawMarks(s);
   });
 }

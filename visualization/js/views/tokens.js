@@ -24,8 +24,12 @@ const SCALES = [
 const CATEGORY_LABELS = {
   pos0: "position 0", newline: "newline", punct: "punctuation", frequent: "frequent", other: "other",
 };
-const BAR = { W: 300, rowH: 22, left: 84, right: 44 };
-const LEGEND_W = 160;
+const BAR = { W: 380, rowH: 28, left: 104, right: 56 };
+const LEGEND_W = 200;
+
+// Kept outside the view so they survive the re-mount on window resize.
+let mode = "value";
+let scaleMode = "training";
 
 // Visible form of a token: newlines become ↵ (plus the real break), so newline tokens show.
 const showToken = (text) => text.replace(/\n/g, "↵\n");
@@ -40,8 +44,6 @@ const escapeHtml = (s) =>
 export function createTokenView(el, { data, state }) {
   const root = d3.select(el);
   root.selectAll("*").remove();
-  let mode = "value";
-  let scaleMode = "training";
 
   // --- header: title, mode toggles, color legend
   const header = root.append("div").attr("class", "view-header");
@@ -61,12 +63,14 @@ export function createTokenView(el, { data, state }) {
   const syncMode = toggle("Shade", MODES, () => mode, (k) => (mode = k));
   const syncScale = toggle("Scale", SCALES, () => scaleMode, (k) => (scaleMode = k));
 
-  const legendSvg = header.append("svg").attr("width", LEGEND_W).attr("height", 30)
-    .attr("class", "token-legend needs-data");
+  const legendBox = header.append("span").attr("class", "token-legend-box needs-data");
+  const legendLabel = legendBox.append("span");
+  const legendSvg = legendBox.append("svg").attr("width", LEGEND_W).attr("height", 34)
+    .attr("class", "token-legend");
   const legendGrad = legendSvg.append("defs").append("linearGradient").attr("id", "token-grad");
-  legendSvg.append("rect").attr("x", 4).attr("y", 2).attr("width", LEGEND_W - 8).attr("height", 8)
+  legendSvg.append("rect").attr("x", 14).attr("y", 2).attr("width", LEGEND_W - 28).attr("height", 10)
     .attr("fill", "url(#token-grad)");
-  const legendAxis = legendSvg.append("g").attr("class", "axis").attr("transform", "translate(0,10)");
+  const legendAxis = legendSvg.append("g").attr("class", "axis").attr("transform", "translate(0,12)");
 
   const note = root.append("div").attr("class", "view-note");
   const body = root.append("div");
@@ -88,11 +92,11 @@ export function createTokenView(el, { data, state }) {
   // --- lower row: category bars | top triggers
   const lower = body.append("div").attr("class", "token-lower");
   const barsBox = lower.append("div");
-  barsBox.append("div").attr("class", "token-subtitle").text("Mean |x| by token category");
-  const barsSvg = barsBox.append("svg").attr("width", "100%").style("max-width", `${BAR.W}px`)
-    .style("display", "block");
+  barsBox.append("div").attr("class", "token-subtitle").text("Mean Abs by token category");
+  const barsSvg = barsBox.append("svg").attr("width", BAR.W).style("display", "block");
   const trigBox = lower.append("div");
   const trigTitle = trigBox.append("div").attr("class", "token-subtitle");
+  const trigNote = trigBox.append("div").attr("class", "view-note");
   const trigList = trigBox.append("ol").attr("class", "trigger-list");
 
   let current = null;
@@ -112,7 +116,7 @@ export function createTokenView(el, { data, state }) {
     hideTooltip();
     const tracked = data.isTracked(s.channel);
     title.text(s.channel == null ? "No channel selected"
-      : `Channel ${s.channel} · layer ${s.layer ?? "–"} · ${s.hook} · step ${formatStep(s.step)}`);
+      : `Channel ${s.channel} · Layer ${s.layer ?? "–"} · Step ${formatStep(s.step)}`);
 
     if (s.channel == null) return showMessage("Select a channel in View B.");
     if (!data.tokenViewHooks.includes(s.hook)) {
@@ -168,7 +172,8 @@ export function createTokenView(el, { data, state }) {
   function drawLegend(color, maxAbs) {
     legendGrad.selectAll("stop").data(d3.range(0, 1.0001, 0.125)).join("stop")
       .attr("offset", (t) => t).attr("stop-color", (t) => color(-maxAbs + 2 * maxAbs * t));
-    const x = d3.scaleLinear().domain([-maxAbs, maxAbs]).range([4, LEGEND_W - 4]);
+    legendLabel.text(mode === "deviation" ? "Deviation from mean" : "Activation value");
+    const x = d3.scaleLinear().domain([-maxAbs, maxAbs]).range([14, LEGEND_W - 14]);
     legendAxis.call(d3.axisBottom(x).tickValues([-maxAbs, 0, maxAbs])
       .tickFormat(d3.format(".2~s")).tickSize(3).tickSizeOuter(0));
   }
@@ -186,7 +191,7 @@ export function createTokenView(el, { data, state }) {
   function drawBars(means, s, fixedMax) {
     const cats = data.categories.filter((c) => !(s.hidePos0 && c === "pos0"));
     const h = cats.length * BAR.rowH;
-    barsSvg.attr("viewBox", `0 0 ${BAR.W} ${h + 4}`);
+    barsSvg.attr("viewBox", `0 0 ${BAR.W} ${h + 4}`).attr("height", h + 4);
     const y = d3.scaleBand().domain(cats).range([2, h + 2]).paddingInner(0.25);
     const max = fixedMax ?? d3.max(cats, (c) => means[c]) ?? 1;
     const x = d3.scaleLinear().domain([0, max > 0 ? max : 1]).range([0, BAR.W - BAR.left - BAR.right])
@@ -209,8 +214,9 @@ export function createTokenView(el, { data, state }) {
 
   function drawTriggers(top, s, color) {
     const rows = top.filter((r) => !(s.hidePos0 && r.pos === 0));
-    trigTitle.text(`Top ${rows.length} tokens by |x| over all ${data.manifest.probe.n_eval} eval ` +
-      "sequences (seq:pos; P = passage above, click to show)");
+    trigTitle.text(`Top ${rows.length} tokens by Abs value (all ${data.manifest.probe.n_eval} ` +
+      "eval sequences)");
+    trigNote.text("Location is sequence:position. P = a passage shown above; click it to jump there.");
     const maxAbs = d3.max(rows, (r) => Math.abs(r.value)) || 1;
     const items = trigList.selectAll("li").data(rows).join((enter) => {
       const li = enter.append("li");
@@ -249,9 +255,10 @@ export function createTokenView(el, { data, state }) {
       if (!current) return;
       const v = current.values[t.t];
       const dev = mode === "deviation"
-        ? `<br>deviation from mean (${current.mean.toFixed(2)}): ${(v - current.mean).toFixed(2)}` : "";
-      showTooltip(e, `<code>${escapeHtml(quoteToken(t.text))}</code> · ${CATEGORY_LABELS[t.category]}` +
-        `<br>value ${v.toFixed(2)}${dev}<br>passage ${t.seq + 1} · pos ${t.pos}` +
+        ? `<br>Deviation = ${(v - current.mean).toFixed(2)} (mean ${current.mean.toFixed(2)})` : "";
+      showTooltip(e, `<b>Token <code>${escapeHtml(quoteToken(t.text))}</code></b>` +
+        `<br>Value = ${v.toFixed(2)}${dev}<br>Category = ${CATEGORY_LABELS[t.category]}` +
+        `<br>Passage ${t.seq + 1} · Position ${t.pos}` +
         (current.s.hidePos0 && t.pos === 0 ? "<br>(position 0 hidden)" : ""));
     })
     .on("mouseleave", hideTooltip);

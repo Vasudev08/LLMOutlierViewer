@@ -13,8 +13,14 @@ export function stepCenter(scale, step) {
 
 const TICK_STEPS = [0, 1, 8, 64, 512, 1000, 3000, 10000, 30000, 70000, 143000];
 
+const MIN_TICK_GAP = 34; // px between labelled ticks, so narrow charts don't overlap labels
+
 export function stepAxis(scale) {
-  const shown = scale.domain().filter((s) => TICK_STEPS.includes(s));
+  const shown = [];
+  for (const s of scale.domain().filter((st) => TICK_STEPS.includes(st))) {
+    const prev = shown[shown.length - 1];
+    if (prev === undefined || scale(s) - scale(prev) >= MIN_TICK_GAP) shown.push(s);
+  }
   return d3.axisBottom(scale).tickValues(shown).tickFormat(formatStep).tickSizeOuter(0);
 }
 

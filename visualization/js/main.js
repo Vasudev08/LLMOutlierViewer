@@ -9,7 +9,7 @@ import { createTokenView } from "./views/tokens.js";
 import { createQuantImpactView } from "./views/quant_impact.js";
 
 const params = new URLSearchParams(location.search);
-const datasetName = params.get("data") ?? "mock";
+const datasetName = params.get("data") ?? "pythia-410m";
 
 async function main() {
   let data;
@@ -18,13 +18,12 @@ async function main() {
   } catch (err) {
     document.getElementById("dataset-label").textContent =
       `Could not load dataset "${datasetName}": ${err.message}. ` +
-      (datasetName === "mock" ? "Generate it with `uv run oee mock`." : "");
+      "Place it under visualization/data/ (see README).";
     throw err;
   }
   const m = data.manifest;
   document.getElementById("dataset-label").textContent =
-    `${m.model} · ${data.steps.length} checkpoints · ${data.nLayers} layers` +
-    (m.source === "mock" ? " · MOCK DATA" : "");
+    `${m.model} · ${data.steps.length} checkpoints · ${data.nLayers} layers`;
 
   const state = createState({
     step: data.steps[data.steps.length - 1],
@@ -39,13 +38,46 @@ async function main() {
 
   wireControls(data, state);
 
-  const ctx = { data, state };
-  const mount = (id, create) => create(document.querySelector(`#${id} .view-body`), ctx);
-  mount("view-emergence", createEmergenceView);
-  mount("view-matrix", createChannelMatrixView);
-  mount("view-trajectory", createTrajectoryView);
-  mount("view-tokens", createTokenView);
-  mount("view-quant", createQuantImpactView);
+  // Views size their charts to their panel's pixel width (so text renders at its CSS size),
+  // so they are re-created when the window width changes. Each mount gets a state wrapper
+  // that drops its subscriptions on the next mount.
+  const VIEWS = [
+    ["view-emergence", createEmergenceView],
+    ["view-matrix", createChannelMatrixView],
+    ["view-trajectory", createTrajectoryView],
+    ["view-tokens", createTokenView],
+    ["view-quant", createQuantImpactView],
+  ];
+  let unsubscribers = [];
+  const mountAll = () => {
+    unsubscribers.forEach((u) => u());
+    unsubscribers = [];
+    const scoped = {
+      get: state.get,
+      set: state.set,
+      subscribe(fn) {
+        const u = state.subscribe(fn);
+        unsubscribers.push(u);
+        return u;
+      },
+    };
+    for (const [id, create] of VIEWS) {
+      const el = document.querySelector(`#${id} .view-body`);
+      el.replaceChildren();
+      create(el, { data, state: scoped });
+    }
+  };
+  mountAll();
+  let lastWidth = window.innerWidth;
+  let resizeTimer = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      if (window.innerWidth === lastWidth) return;
+      lastWidth = window.innerWidth;
+      mountAll();
+    }, 200);
+  });
 
   state.subscribe((s, changed) => {
     if (changed.has("step")) data.prefetchAround(s.step);

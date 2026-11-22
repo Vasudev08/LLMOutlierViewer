@@ -8,14 +8,15 @@ import { magnitudeScale } from "../colors.js";
 import { stepScale, stepAxis, stepCenter, formatStep } from "../scales.js";
 import { showTooltip, hideTooltip } from "../tooltip.js";
 
-const W = 900;
-const M = { top: 8, right: 84, bottom: 4, left: 40 };
-const HEAT_H = 230;
-const LINE_H = 80;
-const LINE_GAP = 26; // room for the heatmap's x-axis labels
-const AXIS_H = 22;
+const MIN_W = 700;
+const M = { top: 22, right: 190, bottom: 4, left: 72 };
+const HEAT_H = 260;
+const LINE_H = 100;
+const LINE_GAP = 34; // room for the heatmap's x-axis labels
+const AXIS_H = 52; // the line chart's x-axis plus the "Training step" title
 
 export function createEmergenceView(el, { data, state }) {
+  const W = Math.max(MIN_W, Math.floor(el.clientWidth));
   const innerW = W - M.left - M.right;
   const totalH = M.top + HEAT_H + LINE_GAP + LINE_H + AXIS_H + M.bottom;
 
@@ -25,8 +26,7 @@ export function createEmergenceView(el, { data, state }) {
     .data([0])
     .join("svg")
     .attr("viewBox", `0 0 ${W} ${totalH}`)
-    .attr("width", "100%")
-    .style("max-width", `${W}px`)
+    .attr("width", W)
     .style("display", "block");
   svg.selectAll("*").remove();
 
@@ -70,8 +70,8 @@ export function createEmergenceView(el, { data, state }) {
     .on("mousemove.tip", (e) => {
       const c = cellAt(e);
       if (!c) return hideTooltip();
-      showTooltip(e, `step ${formatStep(c.step)} · layer ${c.layer}<br>${state.get().hook}` +
-        `<br>kurtosis ${c.k.toFixed(1)}`);
+      showTooltip(e, `<b>Step ${formatStep(c.step)} · Layer ${c.layer}</b>` +
+        `<br>Kurtosis = ${c.k.toFixed(1)}`);
     })
     .on("mouseleave.tip", hideTooltip);
   brushG.select(".selection").attr("fill", "var(--accent)").attr("fill-opacity", 0.15)
@@ -81,9 +81,8 @@ export function createEmergenceView(el, { data, state }) {
   const everyN = Math.max(1, Math.ceil(data.nLayers / 8));
   root.append("g").attr("class", "axis")
     .call(d3.axisLeft(y).tickValues(d3.range(0, data.nLayers, everyN)).tickSizeOuter(0));
-  root.append("text").attr("class", "axis").attr("transform", "rotate(-90)")
-    .attr("x", -HEAT_H / 2).attr("y", -30).attr("text-anchor", "middle")
-    .style("fill", "var(--text-secondary)").style("font-size", "11px").text("layer");
+  root.append("text").attr("class", "axis-title").attr("transform", "rotate(-90)")
+    .attr("x", -HEAT_H / 2).attr("y", -42).attr("text-anchor", "middle").text("Layer");
 
   // x axis under the heatmap
   root.append("g").attr("class", "axis").attr("transform", `translate(0,${HEAT_H})`).call(stepAxis(x));
@@ -105,18 +104,23 @@ export function createEmergenceView(el, { data, state }) {
       .defined((_, i) => ratios[i] != null)
       .x((_, i) => stepCenter(x, data.steps[i]))
       .y((_, i) => yr(ratios[i]))(data.steps));
-  line.append("text").attr("x", innerW + 8).attr("y", LINE_H / 2).attr("dy", "0.35em")
-    .style("fill", "var(--text-secondary)").style("font-size", "11px").text("W8A8 / FP ppl");
+  line.append("text").attr("class", "axis-title").attr("x", innerW + 14).attr("y", LINE_H / 2 - 9)
+    .text("Perplexity ratio");
+  line.append("text").attr("class", "chart-note").attr("x", innerW + 14).attr("y", LINE_H / 2 + 11)
+    .text("W8A8 / full precision");
   const marker = line.append("circle").attr("r", 4).attr("fill", "var(--accent)")
     .style("display", "none");
   line.append("g").attr("class", "axis").attr("transform", `translate(0,${LINE_H})`).call(stepAxis(x));
+  line.append("text").attr("class", "axis-title").attr("x", innerW / 2).attr("y", LINE_H + 42)
+    .attr("text-anchor", "middle").text("Training step");
 
   // Hover/click layer for the line chart: nearest step by band.
   line.append("rect").attr("width", innerW).attr("height", LINE_H).attr("fill", "transparent")
     .on("mousemove", (e) => {
       const step = stepAtX(d3.pointer(e)[0]);
       const r = data.summaryAt(step).ppl_ratio;
-      showTooltip(e, `step ${formatStep(step)}<br>W8A8/FP ppl: ${r?.toFixed(3) ?? "n/a"}`);
+      showTooltip(e, `<b>Step ${formatStep(step)}</b>` +
+        `<br>Perplexity ratio = ${r?.toFixed(3) ?? "n/a"}`);
     })
     .on("mouseleave", hideTooltip)
     .on("click", (e) => state.set({ step: stepAtX(d3.pointer(e)[0]) }));
@@ -170,8 +174,7 @@ export function createEmergenceView(el, { data, state }) {
     const ys = d3.scaleLog().domain([lo, hi]).range([gh, 0]);
     legend.append("g").attr("class", "axis").attr("transform", `translate(${gw},0)`)
       .call(d3.axisRight(ys).ticks(4, "~g").tickSizeOuter(0));
-    legend.append("text").attr("y", -1).style("fill", "var(--text-secondary)")
-      .style("font-size", "11px").text("kurtosis");
+    legend.append("text").attr("class", "axis-title").attr("y", -8).text("Kurtosis");
   }
 
   function drawSelection(s) {

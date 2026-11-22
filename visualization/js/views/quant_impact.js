@@ -8,13 +8,14 @@ import { categorical } from "../colors.js";
 import { formatStep } from "../scales.js";
 import { showTooltip, hideTooltip } from "../tooltip.js";
 
-const W = 520;
-const H = 340;
-const M = { top: 10, right: 120, bottom: 44, left: 54 };
+const MIN_W = 480;
+const H = 520;
+const M = { top: 22, right: 150, bottom: 56, left: 76 };
 const SYMBOLS = [d3.symbolCircle, d3.symbolSquare, d3.symbolTriangle, d3.symbolDiamond];
 const TRANSITION_MS = 450;
 
 export function createQuantImpactView(el, { data, state }) {
+  const W = Math.max(MIN_W, Math.floor(el.clientWidth));
   const innerW = W - M.left - M.right;
   const innerH = H - M.top - M.bottom;
   const hooks = data.hooks.map((h) => h.name);
@@ -36,13 +37,12 @@ export function createQuantImpactView(el, { data, state }) {
   // Fixed axes over every step, so points move between steps instead of the frame rescaling.
   const all = data.steps.flatMap(pointsAt);
   const svg = d3.select(el).selectAll("svg").data([0]).join("svg")
-    .attr("viewBox", `0 0 ${W} ${H}`).attr("width", "100%")
-    .style("max-width", `${W}px`).style("display", "block");
+    .attr("viewBox", `0 0 ${W} ${H}`).attr("width", W).style("display", "block");
   svg.selectAll("*").remove();
 
   if (all.length === 0) {
-    svg.append("text").attr("x", W / 2).attr("y", H / 2).attr("text-anchor", "middle")
-      .style("fill", "var(--text-muted)").style("font-size", "12px")
+    svg.append("text").attr("class", "chart-empty").attr("x", W / 2).attr("y", H / 2)
+      .attr("text-anchor", "middle")
       .text("No quantization data in this dataset (run `oee run --only quant`).");
     return;
   }
@@ -59,23 +59,22 @@ export function createQuantImpactView(el, { data, state }) {
   root.append("g").attr("class", "axis").attr("transform", `translate(0,${innerH})`)
     .call(d3.axisBottom(x).ticks(5, "~g").tickSizeOuter(0));
   root.append("g").attr("class", "axis").call(d3.axisLeft(y).ticks(5, "~g").tickSizeOuter(0));
-  const label = (txt, attrs) => root.append("text").attr("class", "axis-label")
-    .style("fill", "var(--text-secondary)").style("font-size", "11px")
+  const label = (txt, attrs) => root.append("text").attr("class", "axis-title")
     .attr("text-anchor", "middle").attr("x", attrs.x).attr("y", attrs.y)
     .attr("transform", attrs.rotate ? "rotate(-90)" : null).text(txt);
-  label("outlier severity: max |x| / median channel max (log)", { x: innerW / 2, y: innerH + 36 });
-  label("relative output error (W8A8)", { x: -innerH / 2, y: -40, rotate: true });
-  const title = root.append("text").attr("x", innerW).attr("y", 12).attr("text-anchor", "end")
-    .style("fill", "var(--text-muted)").style("font-size", "11px");
+  label("Outlier severity: Max Abs / median channel Max Abs (log)", { x: innerW / 2, y: innerH + 44 });
+  label("Relative output error (W8A8)", { x: -innerH / 2, y: -56, rotate: true });
+  const title = root.append("text").attr("class", "chart-note").attr("x", innerW).attr("y", -6)
+    .attr("text-anchor", "end");
 
   // Legend: hook = colour + shape.
-  const legend = root.append("g").attr("transform", `translate(${innerW + 16},4)`);
+  const legend = root.append("g").attr("transform", `translate(${innerW + 18},4)`);
+  legend.append("text").attr("class", "axis-title").attr("y", 4).text("Hook");
   hooks.forEach((hook, i) => {
-    const row = legend.append("g").attr("transform", `translate(0,${i * 18})`);
+    const row = legend.append("g").attr("transform", `translate(0,${16 + i * 22})`);
     row.append("path").attr("transform", "translate(6,6)").attr("fill", categorical(i))
-      .attr("d", d3.symbol(SYMBOLS[i], 60)());
-    row.append("text").attr("x", 18).attr("y", 10).style("fill", "var(--text-secondary)")
-      .style("font-size", "11px").text(hook);
+      .attr("d", d3.symbol(SYMBOLS[i], 72)());
+    row.append("text").attr("class", "chart-note").attr("x", 18).attr("y", 11).text(hook);
   });
 
   const dots = root.append("g");
@@ -99,7 +98,7 @@ export function createQuantImpactView(el, { data, state }) {
   function render(s, changed) {
     if (changed?.has("step") || firstDraw) {
       currentPoints = pointsAt(s.step);
-      title.text(`step ${formatStep(s.step)}`);
+      title.text(`Step ${formatStep(s.step)}`);
       const t = firstDraw ? null : d3.transition().duration(TRANSITION_MS);
       dots.selectAll("path.pt").data(currentPoints, (p) => p.key).join(
         (enter) => enter.append("path").attr("class", "pt")
@@ -107,7 +106,7 @@ export function createQuantImpactView(el, { data, state }) {
         (update) => update,
         (exit) => exit.remove(),
       )
-        .attr("d", (p) => d3.symbol(SYMBOLS[hooks.indexOf(p.hook)], 46)())
+        .attr("d", (p) => d3.symbol(SYMBOLS[hooks.indexOf(p.hook)], 72)())
         .attr("fill", (p) => categorical(hooks.indexOf(p.hook)))
         .on("mousemove", (e, p) => showTooltip(e, tip(p)))
         .on("mouseleave", hideTooltip)
@@ -122,10 +121,11 @@ export function createQuantImpactView(el, { data, state }) {
 
   function tip(p) {
     const f = (v) => (v == null ? "n/a" : v.toFixed(4));
-    return `layer ${p.layer} · ${p.hook}<br>max/median ${p.s.max_over_median.toFixed(1)}` +
-      `<br>W8A8 error ${f(p.s.rel_err_w8a8)}` +
-      `<br>activations only (a8) ${f(p.s.rel_err_a8)}` +
-      `<br>weights only (w8) ${f(p.s.rel_err_w8)}`;
+    return `<b>Layer ${p.layer} · ${p.hook}</b>` +
+      `<br>Outlier severity = ${p.s.max_over_median.toFixed(1)}` +
+      `<br>W8A8 error = ${f(p.s.rel_err_w8a8)}` +
+      `<br>Activations only (A8) = ${f(p.s.rel_err_a8)}` +
+      `<br>Weights only (W8) = ${f(p.s.rel_err_w8)}`;
   }
 
   // Selected (layer, hook) gets an outline; brushed points stay opaque, others fade.
