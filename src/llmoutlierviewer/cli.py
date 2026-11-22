@@ -70,8 +70,15 @@ def main(argv: list[str] | None = None) -> None:
         import functools
         import http.server
 
+        class NoCacheHandler(http.server.SimpleHTTPRequestHandler):
+            # Without this, browsers cache the JS modules heuristically and keep running
+            # old code after an edit. no-cache still allows cheap 304 revalidation.
+            def end_headers(self):
+                self.send_header("Cache-Control", "no-cache")
+                super().end_headers()
+
         root = VIS_DATA_DIR.parent
-        handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=root)
+        handler = functools.partial(NoCacheHandler, directory=root)
         print(f"Serving {root} at http://localhost:{a.port}/  (?data=<dataset> to switch)")
         http.server.ThreadingHTTPServer(("", a.port), handler).serve_forever()
 
