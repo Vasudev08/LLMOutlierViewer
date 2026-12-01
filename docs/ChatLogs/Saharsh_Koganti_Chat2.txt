@@ -1,0 +1,1289 @@
+ ▐▛███▛█   Claude Code v2.1.332
+▝▜██████▀  Opus 5.5 · Claude Pro
+ ▝▝   ▝▝   ~/Documents/School/Data Visualization/LLMOutlierViewer
+
+⚠ Your login expires in 2 days · run /login to renew
+
+● I've rendered all 8 slides with your LibreOffice and checked each one. I fixed
+  what was wrong; there's no overflow, overlap or cut-off text left, and the
+  deck passes the PowerPoint structural validator.
+
+  What I fixed after the first render
+  - Slides 1 and 8: the title was centered while the rest of the slide was
+    left-aligned, and the heatmap floated small in the top corner. Everything is
+    now left-aligned, the heatmap is larger and sits level with the title, and
+    the subtitle no longer runs into it.
+  - Slide 3: there was a large gap between steps 2 and 3, and the "Our own
+    check" card was half empty. The steps are evenly spaced now, and that card
+    lists its sources (He et al., Nrusimha et al., Sun et al.).
+  - Slides 3, 4 and 7: the cards had empty bottom halves, so I raised the text
+    to 15–17pt to fill them.
+
+  What rendered cleanly from the start
+  - Slide 2: the app screenshot with the "Live demo" panel.
+  - Slide 5: the predictions table, with "Confirmed" in green and "Contradicted"
+    in red.
+  - Slide 6: both native charts, with the log-scale kurtosis next to the
+    perplexity ratio.
+
+  The deck is at
+  docs/final/Final_Presentation_Vasudev_Agarwal_Saharsh_Koganti.pptx and isn't
+  committed.
+
+  One caveat: this check used LibreOffice's rendering, and its stand-in fonts
+  closely match Calibri and Cambria. PowerPoint or Google Slides should look the
+  same, but flip through it once there before presenting.
+
+  Still for you to fill in:
+  - The number of participants, in slide 3's notes, or on the slide if you want
+    it visible.
+  - Any of Vasudev's updates missing from slide 2's notes.
+  - Your AI interaction log: the slides were written with AI, so they belong
+    there.
+
+  The LibreOffice AppImage in /tmp/libreoffice-render/ is only needed for
+  re-rendering, so you can delete it when you're done.
+
+✻ Cooked for 1m 55s · done Sunday, Nov 22, 3:13 PM
+
+※ recap: You're preparing the final presentation; the 8-slide deck is built, rendered and checked in docs/final/. Next, add the participant count to slide 3 and any of Vasudev's updates to slide 2's notes, then flip through it in PowerPoint. (turn off recaps in /config)
+  ⎿  Referenced file ../../../../../../tmp/claude-1000/-home-netvarka-Documents-
+     School-Data-Visualization-LLMOutlierViewer/9092e21c-4a05-4613-bc31-569cd135
+     574a/scratchpad/deck/build.js
+  ⎿  Read src/llmoutlierviewer/cli.py (104 lines)
+  ⎿  Read docs/final/FinalReportGuidelines.md (28 lines)
+  ⎿  Read docs/final/FinalPresentationGuidelines.md (37 lines)
+  ⎿  Read docs/prototype/PrototypeReportGuidelines.md (32 lines)
+  ⎿  Skills restored (anthropic-skills:pptx, artifact-diagramming)
+
+● Compacted while idle, before the prompt cache expired · turn off with 
+  "idleCompaction": false in settings.json
+
+❯ I want to now work on the final report. You can make it in LaTeX in           
+  docs/final/ similar to the proposal and prototype. The directory already      
+  contains the final report guidelines. Most of the information is identical to 
+  what we used for the final presentation. We added one extra evaluation step.  
+  I asked a lab member to use this tool to help quantize the Pythia-410 model   
+  that we used here. I asked them to write down their thoughts as they were     
+  working including what insights each view gave them. They also provided some  
+  feedback such as limitations and such. Let's include this in the evaluation   
+  section of the report as well. Their response is below.                       
+                                                                                
+  For a quantization engineer, the tool turns a single headline number into a   
+  decision. Naive per-tensor W8A8 on the final Pythia-410M checkpoint raises    
+  perplexity from 10.6 to 25.5, a 2.4× ratio. The normal next step is slow      
+  manual bisection: keep one layer at full precision, re-run perplexity, and    
+  repeat. The Emergence view instead shows that this damage built up late in    
+  training: the ratio stays near 1.00 until step 4k and climbs to 1.26 by step  
+  50k. The Quantization Impact view then breaks the error down by layer and     
+  hook in one pass, and its tooltip splits it into activation-only and          
+  weight-only error. That makes it clear the problem is entirely on the         
+  activation side, since weight-only error stays near 1% or less in every       
+  layer. It is also concentrated in the mlp_down_in inputs of layers 3–7 and    
+  19–23, with up to 63% relative output error against a 3.5% median. The        
+  Channel Matrix and Trajectory views show that a small, stable set of          
+  residual-stream channels is responsible, such as 278, 357 and 230. Each       
+  channel is an outlier across many layers and grows steadily rather than       
+  moving around, which favors static fixes like per-channel smoothing, rotation 
+  or mixed-precision decomposition over dynamic per-token schemes. The Token    
+  view shows that common text, not rare tokens or the first position, triggers  
+  these channels, so a small generic calibration set should capture their       
+  range. Within minutes the engineer has a concrete plan: per-channel INT8      
+  weights everywhere, higher precision or finer-grained scales for the flagged  
+  hooks, and standard W8A8 for the rest. The tool has clear limits. It          
+  simulates only one INT8 scheme, so it can't test whether a fix works. It      
+  measures local error per layer and leaves out how errors build up across      
+  layers, apart from the end-to-end perplexity ratio. And the training-step     
+  axis mostly matters to people who train models, not to someone quantizing a   
+  finished checkpoint.                                                          
+  ⎿  4 skills available
+
+  Read 1 file, ran 4 shell commands (ctrl+o to expand)
+
+● I'm checking the data against the engineer's numbers and pulling in a new
+  commit on origin ("added prof. feedback") before I write the report.
+
+  Ran 6 shell commands (ctrl+o to expand)
+
+● I've confirmed the engineer's numbers match our data, except channel 357,
+  which is driven by the first token and newlines. Next I'm checking what
+  changed since the prototype and capturing fresh screenshots for the report. 
+  · summary
+
+  Read 3 files, ran 5 shell commands (ctrl+o to expand)
+
+● Screenshots are done; the app, all five views and View D for channel 278 look
+  right. I'm copying them into docs/final/figs/ and writing the LaTeX next.
+
+● Bash(cd "/home/netvarka/Documents/School/Data Visualization/LLMOutlierViewer";
+      S=/tmp/claude-1000/-home-netvarka-Documents-School-Data-Visualization-LLM
+      OutlierViewer…)
+  ⎿  /usr/bin/latexmk
+     /usr/bin/pdflatex
+     ok
+  ⎿  Created docs/final/diamondrule.pdf +112
+        1 +%PDF-1.3                                                      
+        2 +%����                                                         
+        3 +2 0 obj                                                       
+        4 +<<                                                            
+        5 +/Length 296                                                   
+        6 +>>                                                            
+        7 +stream                                                        
+        8 +0 G                                                           
+        9 +0 J 0 j 0.92 w 10 M []0 d                                     
+       10 +/GS1 gs                                                       
+       11 +1 i                                                           
+       12 +0 6 m                                                         
+       13 +95.45 6 l                                                     
+       14 +213 6 m                                                       
+       15 +117.55 6 l                                                    
+       16 +S                                                             
+       17 +0 g                                                           
+       18 +106.5 10.55 m                                                 
+       19 +107.034 8.295 108.795 6.534 111.05 6 c                        
+       20 +101.95 6 l                                                    
+       21 +104.205 6.534 105.966 8.295 106.5 10.55 c                     
+       22 +106.5 1.45 l                                                  
+       23 +105.966 3.705 104.205 5.466 101.95 6 c                        
+       24 +111.05 6 l                                                    
+       25 +108.795 5.466 107.034 3.705 106.5 1.45 c                      
+       26 +f                                                             
+       27 +endstream                                                     
+       28 +endobj                                                        
+       29 +3 0 obj                                                       
+       30 +<<                                                            
+       31 +/ProcSet [/PDF ]                                              
+       32 +/ExtGState <<                                                 
+       33 +/GS1 4 0 R                                                    
+       34 +>>                                                            
+       35 +>>                                                            
+       36 +endobj                                                        
+       37 +4 0 obj                                                       
+       38 +<<                                                            
+       39 +/Type /ExtGState                                              
+       40 +/SA false                                                     
+     … +72 lines (ctrl+o to expand)
+  ⎿  … +7 files changed
+     docs/final/figs/app_overview.png
+     docs/final/figs/view_a.png
+     docs/final/figs/view_b.png
+     +4 more
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Write(docs/final/body.tex.in)
+  ⎿  Wrote 721 lines to docs/final/body.tex.in
+       1 % Outlier Emergence Explorer -- Final Report (IEEE VIS / TVCG jo
+         urnal style)
+       2 %
+       3 % Template: IEEE VGTC TVCG journal-style LaTeX template, release
+          2026.06.26
+       4 %   https://github.com/ieeevgtc/tvcg-journal-latex
+       5 % Copy vgtc.cls and diamondrule.pdf from that repository (or fro
+         m docs/proposal/)
+       6 % into this directory before building (they are git-ignored).
+       7 %
+     … +714 lines (ctrl+o to expand)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Bash(cd "/home/netvarka/Documents/School/Data
+      Visualization/LLMOutlierViewer/docs/final"; python3 - <<'EOF'
+      import re…)
+  ⎿  Traceback (most recent call last):
+       File "<stdin>", line 15, in <module>
+     AssertionError: After the prototype presentation we used the views our
+     … +10 lines (ctrl+o to expand)
+  ⎿  1 file changed (binary, mode only or too large to show)
+     docs/final/body.tex.in
+
+● The splice script failed on a line-wrap mismatch, and my chained rm deleted
+  the draft anyway. I'll rewrite it with the fixes already applied.
+
+● Write(docs/final/Final_Report_Vasudev_Agarwal_Saharsh_Koganti.tex)
+  ⎿  Wrote 723 lines to
+     docs/final/Final_Report_Vasudev_Agarwal_Saharsh_Koganti.tex
+       1 % Outlier Emergence Explorer -- Final Report (IEEE VIS / TVCG jo
+         urnal style)
+       2 %
+       3 % Template: IEEE VGTC TVCG journal-style LaTeX template, release
+          2026.06.26
+       4 %   https://github.com/ieeevgtc/tvcg-journal-latex
+       5 % Copy vgtc.cls and diamondrule.pdf from that repository (or fro
+         m docs/proposal/)
+       6 % into this directory before building (they are git-ignored).
+       7 %
+     … +716 lines (ctrl+o to expand)
+
+● Bash(cd "/home/netvarka/Documents/School/Data
+      Visualization/LLMOutlierViewer/docs/final" && python3 - <<'EOF'
+      import re…)
+  ⎿  exit 0
+     990:Overfull \vbox (30.0pt too high) has occurred while \output is act
+     ive []
+     … +5 lines (ctrl+o to expand)
+  ⎿  Updated docs/final/Final_Report_Vasudev_Agarwal_Saharsh_Koganti.tex
+     +184 -2
+      163  step 0 to 143k, 192 evaluation sequences of 512 tokens, and to
+           ken-level data
+      164  for 16 tracked channels.
+      165 
+      166 -%%WORKFLOW%%                                                  
+      166 +\begin{figure*}[tb]                                           
+      167 +  \centering                                                  
+      168 +  \begin{tikzpicture}[                                        
+      169 +      font=\sffamily\scriptsize,                              
+      170 +      node distance=2mm,                                      
+      171 +      box/.style={draw=black!45, rounded corners=1.5pt, fill=w
+          +hite,                                                         
+      172 +        align=left, text width=3.55cm, inner sep=3pt},        
+      173 +      contract/.style={box, draw=orange!80!black},            
+      174 +      browser/.style={box, draw=blue!70!black},               
+      175 +      head/.style={font=\sffamily\footnotesize\bfseries, align
+          +=center},                                                     
+      176 +      sub/.style={font=\sffamily\scriptsize, text=black!60, al
+          +ign=center},                                                  
+      177 +      arr/.style={-{Latex[length=2mm]}, thick, black!60},     
+      178 +    ]                                                         
+      179 +    % Column 1: inputs                                        
+      180 +    \node[box] (ckpt) {\textbf{Pythia-410M checkpoints}\\26 st
+          +eps, 0 to 143k,                                               
+      181 +      from Hugging Face};                                     
+      182 +    \node[box, below=of ckpt] (probe) {\textbf{Probe set} (\te
+          +xttt{probe.py})\\                                             
+      183 +      pile-10k windows: 64 calibration + 192 evaluation seqs $
+          +\times$ 512                                                   
+      184 +      tokens};                                                
+      185 +    \node[box, below=of probe] (pilot) {\textbf{Pilot} (\textt
+          +t{pilot.py})\\                                                
+      186 +      3 checkpoints $\to$ go/no-go and the 16 tracked channels
+          +};                                                            
+      187 +    % Column 2: extraction                                    
+      188 +    \node[box, right=9mm of ckpt.north east, anchor=north west
+          +] (cal)                                                       
+      189 +      {\textbf{1 Calibration pass}\\\texttt{CalibrationCollect
+          +or} $\to$                                                     
+      190 +      per-tensor INT8 activation scales};                     
+      191 +    \node[box, below=of cal] (main) {\textbf{2 Main pass} (eva
+          +luation split)\\                                              
+      192 +      \texttt{StatsCollector}, \texttt{TokenCollector},       
+      193 +      \texttt{QuantErrorCollector}, \texttt{PerplexityCollecto
+          +r} share one                                                  
+      194 +      forward pass};                                          
+      195 +    \node[box, below=of main] (w8a8) {\textbf{3 W8A8 pass}\\  
+      196 +      \texttt{fake\_quantize\_model} + \texttt{PerplexityColle
+          +ctor}};                                                       
+      197 +    \node[box, below=of w8a8] (cache) {\textbf{Per-step cache}
+          +\\                                                            
+      198 +      \texttt{data/runs/step\_<s>.npz}; reruns skip finished s
+          +teps};                                                        
+      199 +    % Column 3: data contract                                 
+      200 +    \node[contract, right=9mm of cal.north east, anchor=north 
+          +west] (manifest)                                              
+      201 +      {\textbf{\texttt{manifest.json}}\\steps; per (step, laye
+          +r, hook)                                                      
+     … +157 lines (ctrl+o to expand)
+  ⎿  … +1 file changed
+     docs/final/Final_Report_Vasudev_Agarwal_Saharsh_Koganti.pdf
+
+  Read 1 file, ran 2 shell commands (ctrl+o to expand)
+
+● Page 1 overflows: the full-page screenshot is too tall for the teaser and cuts
+  off the abstract. I'll cap its height.
+
+● Bash(cd "/home/netvarka/Documents/School/Data
+      Visualization/LLMOutlierViewer/docs/final"; sed -i
+      's/\\includegraphics\[width=0.8\\linewidth, alt={Screenshot of the f…)
+  ⎿  49:  \includegraphics[height=0.42\textheight, alt={Screenshot of the f
+     inal system.
+     exit 0
+     … +24 lines (ctrl+o to expand)
+  ⎿  Updated docs/final/Final_Report_Vasudev_Agarwal_Saharsh_Koganti.tex +1
+     -1
+      46 
+      47  \teaser{
+      48    \centering
+      49 -  \includegraphics[width=0.8\linewidth, alt={Screenshot of the 
+         -final system.                                                  
+      49 +  \includegraphics[height=0.42\textheight, alt={Screenshot of t
+         +he final system.                                               
+      50      Global controls at the top. View A spans the full width: a
+          kurtosis
+      51      heatmap by training step and layer with a perplexity-ratio
+          line below.
+      52      Below it, View B (channel by layer matrix with a threshold
+          slider) and
+  ⎿  Deleted docs/data_contract.md -222
+        1 -# Data Contract (schema v1)                                   
+        2 -                                                              
+        3 -This file is the **interface between the Python pipeline and t
+          -he browser**.                                                 
+        4 -Both tracks code against it. The mock generator (`uv run oee m
+          -ock`) and the                                                 
+        5 -real pipeline (`uv run oee run`) must produce exactly this lay
+          -out, and                                                      
+        6 -`uv run oee validate <dir>` checks it.                        
+        7 -                                                              
+        8 -**Changing the contract:** open a PR to `main` that updates th
+          -is file,                                                      
+        9 -`src/llmoutlierviewer/contract.py`, `export.py`/`validate.py`/
+          -`mock.py`, and                                                
+       10 -`visualization/js/loader.js` together. Bump `SCHEMA_VERSION`. 
+          -Both partners review.                                         
+       11 -                                                              
+       12 ----                                                           
+       13 -                                                              
+       14 -## Directory layout                                           
+       15 -                                                              
+       16 -One directory per dataset under `visualization/data/`:        
+       17 -                                                              
+       18 -```                                                           
+       19 -visualization/data/<dataset>/        e.g. mock/, pythia-410m/ 
+       20 -├── manifest.json                                             
+       21 -├── channel_stats_qkv_in.bin                                  
+       22 -├── channel_stats_attn_out_in.bin                             
+       23 -├── channel_stats_mlp_up_in.bin                               
+       24 -├── channel_stats_mlp_down_in.bin                             
+       25 -├── probe_text.json                                           
+       26 -├── token_acts/step_<step>.bin        one per step, lazily loa
+          -ded                                                           
+       27 -└── triggers/step_<step>.json         one per step, lazily loa
+          -ded                                                           
+       28 -```                                                           
+       29 -                                                              
+       30 -The frontend picks the dataset with `?data=<dataset>` (default
+          - `mock`).                                                     
+       31 -`visualization/data/mock/` is committed; real datasets are git
+          --ignored until                                                
+       32 -the final version (see README).                               
+       33 -                                                              
+       34 -All binary files are **float32, little-endian, C order**, no h
+          -eader.                                                        
+       35 -                                                              
+       36 ----                                                           
+       37 -                                                              
+       38 -## Definitions                                                
+       39 -                                                              
+       40 -### Hook points                                               
+     … +182 lines (ctrl+o to expand)
+  ⎿  … +1 file changed
+     docs/final/Final_Report_Vasudev_Agarwal_Saharsh_Koganti.pdf
+
+  Read 1 file (ctrl+o to expand)
+
+● Page 1 fits now. I'll add the template files to .gitignore, the same way the
+  other two docs folders handle them, and check the page count.
+● Bash(cd "/home/netvarka/Documents/School/Data Visualization/LLMOutlierViewer";
+      printf '/docs/final/vgtc.cls\n/docs/final/diamondrule.pdf\n' >>
+      .gitignore; pdfinfo do…)
+  ⎿  Pages:           6
+      M .gitignore
+      D docs/ToDoElements.md
+     … +5 lines (ctrl+o to expand)
+  ⎿  Updated .gitignore +2
+      41  /docs/proposal/diamondrule.pdf
+      42  /docs/prototype/vgtc.cls
+      43  /docs/prototype/diamondrule.pdf
+      44 +/docs/final/vgtc.cls                                           
+      45 +/docs/final/diamondrule.pdf                                    
+
+● I've written the final report:
+  docs/final/Final_Report_Vasudev_Agarwal_Saharsh_Koganti.tex. It builds with no
+  errors to a 6-page PDF in the same VIS template as the prototype report, and
+  I checked the rendered pages.
+
+  It follows the guideline sections:
+
+  - Introduction: a short recap of the problem, related work and requirements
+    R1–R6, so the report stands on its own.
+  - Updated System: the pipeline diagram, a table summarizing the five views, a
+    figure and paragraph per view, a table of what changed since the prototype,
+    and the View B orange outlines described as a design decision we reversed.
+    All screenshots are new, taken from the current version.
+  - Evaluation Procedure: three methods. The user study, the new case study (a
+    lab member planning how to quantize Pythia-410M), and our check of five
+    predictions from prior work.
+  - Evaluation Results: the user-study results, the case study, the predictions
+    table, the "outliers arrive before they cost accuracy" timeline, and what
+    the results mean.
+  - Reflection and Future Work, plus a Source Code section with run
+    instructions, a short AI Use note, and the references.
+
+  The case study: I checked every number in your lab member's notes against the
+  dataset. The perplexity numbers (10.6 → 25.5, 1.26 at 50k), weight-only error
+  under about 1%, and the 63% versus 3.5% median are all exact. Three of their
+  readings don't fully hold, and the report says so in a "Checking the
+  participant's reading" paragraph:
+  - Channel 357 is triggered by the first token and newlines, not common text.
+    At layer 8 the first position averages 14.9 against 2.8 or less for ordinary
+    tokens. The "common text" reading holds for channels 278 and 230.
+  - Channel 230 isn't steady. It's above 6 in only 6 layers and jumps late in
+    training, from 4.4 at step 30k to 65.2 at 143k.
+  - Layer 22 isn't a problem layer. Its mlp_down_in error is only 0.09, unlike
+    layers 19–21 and 23.
+
+  None of these change their plan. They also give the report something to say
+  about how the tool can be over-read.
+
+  Still for you to fill in. These print in red in the PDF:
+  - The number of user-study participants (three places), and optionally the
+    session length.
+  - A row in the changes table for anything Vasudev changed in Views A and E or
+    the controls.
+
+  Other changes:
+  - The new screenshots are in docs/final/figs/.
+  - I copied the template files (vgtc.cls and diamondrule.pdf) into docs/final/
+    and added them to .gitignore.
+  - Nothing is committed.
+
+  Two things in the repo you should know about:
+  - There's a new commit from Vasudev on origin ("added prof. feedback") that
+    you haven't pulled. It re-adds ToDoElements.md at the repo root.
+  - Your working tree shows docs/ToDoElements.md and docs/data_contract.md as
+    deleted and a new docs/ChatLogs/ folder. I didn't touch any of these, so
+    check they're intended before committing.
+
+✻ Cooked for 6m 7s · done 7:58 PM
+
+❯ Ok for the final submission, I don't want to include the docs folder because  
+  it only contains files that we used for development organization and our      
+  assignment files. Can you remove references to it in the README?              
+
+  Read 1 file, ran 1 shell command (ctrl+o to expand)
+
+● Bash(cd "/home/netvarka/Documents/School/Data Visualization/LLMOutlierViewer";
+      python3 - <<'EOF'
+      f="README.md"; b=open(f).read()…)
+  ⎿  37:Requires [uv](https://docs.astral.sh/uv/) and a modern browser.
+      README.md | 16 +++++++++-------
+      1 file changed, 9 insertions(+), 7 deletions(-)
+  ⎿  Updated README.md +9 -7
+      28  | D · Token view | Probe text shaded by a channel's activation;
+           which token types trigger it |
+      29  | E · Quantization impact | Outlier severity vs. local W8A8 err
+          or for every layer and hook |
+      30 
+      31 -Full plan: [`docs/outlier_emergence_explorer.md`](docs/outlier_
+         -emergence_explorer.md) ·                                       
+      32 -Data formats: [`docs/data_contract.md`](docs/data_contract.md) 
+         -·                                                              
+      31  How we work: [`CONTRIBUTING.md`](CONTRIBUTING.md)
+      32 
+      33  ---
+     ...
+      77  ## Repository layout
+      78 
+      79  ```
+      82 -docs/                     plan + data contract                 
+      80  src/llmoutlierviewer/     Python pipeline (package; CLI entry p
+          oint `oee`)
+      81  tests/                    pytest
+      82  visualization/            D3 v7 app: index.html, js/ (shared),
+          js/views/ (one file per view)
+     ...
+       91                                                │
+       92                                                ▼
+       93                           export.DatasetWriter ──► visualizatio
+           n/data/<dataset>/
+       97 -                                                          │   
+          -(format: docs/data_contract.md)                               
+       94 +                                                          │   
+       95                                                            ▼
+       96                                loader.js ──► state.js ◄──► view
+           s A–E (D3)
+       97  ```
+     ...
+      108  | Backend | probe set, per-channel stats, token triggers | fak
+           e W8A8, local error, perplexity, pilot, full run |
+      109  | Views | B, C, D | A, E, app shell + controls |
+      110 
+      114 -Details are in each branch's `README.md` and in the plan's    
+      115 -"Division of Work" section.                                   
+      111 +Details are in each branch's `README.md`.                     
+      112 
+      113  ## Notes
+      114 
+     ...
+      122 
+      123  ## References
+      124 
+      129 -See the reference list at the end of the [plan](docs/outlier_e
+          -mergence_explorer.md#references).                             
+      125 +- Biderman et al. Pythia: A suite for analyzing large language
+          + models across training and scaling. ICML 2023.               
+      126 +- Dettmers et al. LLM.int8(): 8-bit matrix multiplication for 
+          +transformers at scale. NeurIPS 2022.                          
+      127 +- He et al. Understanding and minimising outlier features in t
+          +ransformer training. NeurIPS 2024.                            
+      128 +- Nrusimha et al. Mitigating the impact of outlier channels fo
+          +r language model quantization with activation regularization. 
+          +arXiv:2404.03605, 2024.                                       
+     … +4 lines (ctrl+o to expand)
+
+● Next I'll check whether anything else that ships in the submission points into
+  docs/.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● I've removed every reference to docs/ from README.md:
+
+  - Header links: the links to the plan and the data contract are gone. The
+    CONTRIBUTING.md link stays.
+  - Repository layout: dropped the docs/ line.
+  - "How the pieces fit" diagram: dropped the "(format: docs/data_contract.md)"
+    note.
+  - Team and work split: removed the pointer to the plan's "Division of Work"
+    section; it now points only to each branch's README.
+  - References: the section used to link to the plan's reference list. I
+    replaced that with the six main papers written out inline: Pythia,
+    LLM.int8(), He et al., Nrusimha et al., Sun et al. and SmoothQuant.
+
+  The README now has no links that would break without docs/; the only remaining
+  match for "docs" is the uv docs URL. Nothing is committed.
+
+  Some other files that would ship in the submission still mention docs/:
+  - CONTRIBUTING.md, lines 44 and 54, refers to docs/data_contract.md.
+  - Code comments name docs/data_contract.md as the spec: the first line of
+    visualization/js/loader.js, plus contract.py, quant.py, pilot.py, stats.py
+    and probe.py in src/llmoutlierviewer/. They don't affect how anything runs,
+    but a reader can't follow them.
+  - .gitignore has a few lines about the LaTeX template files under docs/, which
+    are harmless.
+
+  Two more things to think about:
+  - The data format becomes undocumented. data_contract.md is the only
+    description of the dataset files, and it's already deleted in your working
+    tree. If the code should stay self-explanatory, I can either reword those
+    comments to point at contract.py or move the contract doc somewhere outside
+    docs/.
+  - The final report lives in docs/final/. The submission ZIP needs the report
+    PDF, so copy it out of docs/ when you build the ZIP.
+
+✻ Cooked for 20s · done 8:05 PM
+
+❯ Yes move the comment references as needed so they don't reference missing     
+  files.                                                                        
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Bash(cd "/home/netvarka/Documents/School/Data Visualization/LLMOutlierViewer";
+      python3 - <<'EOF'
+      edits = {…)
+  ⎿  .gitignore:39:# https://github.com/ieeevgtc/tvcg-journal-latex (see do
+     cs/proposal/proposal.tex)
+     .gitignore:40:/docs/proposal/vgtc.cls
+     … +13 lines (ctrl+o to expand)
+  ⎿  Updated src/llmoutlierviewer/contract.py +4 -2
+      1 -"""Constants and index helpers for the data contract (docs/data_
+        -contract.md).                                                   
+      1 +"""Constants and index helpers for the data contract: the files 
+        +the pipeline writes                                             
+      2 +to visualization/data/<dataset>/ and the browser reads (export.p
+        +y writes them,                                                  
+      3 +validate.py checks them).                                       
+      4 
+      3 -Keep this file, docs/data_contract.md, and visualization/js/load
+        -er.js in sync.                                                  
+      5 +Keep this file, export.py, validate.py, and visualization/js/loa
+        +der.js in sync.                                                 
+      6  """
+      7 
+      8  from __future__ import annotations
+  ⎿  Updated src/llmoutlierviewer/quant.py +1 -1
+      1  """[Track 2] Simulated W8A8 quantization.
+      2 
+      3 -Spec (docs/data_contract.md, "Scalar summaries" and "Perplexity"
+        -):                                                              
+      3 +Spec (the per-layer errors and perplexity in manifest.json; see 
+        +contract.py):                                                   
+      4    * quantize(v, scale): symmetric INT8, clamp(round(v / s), -127
+         , 127) * s
+      5    * weight scales: per output channel, max_j |W[o, j]| / 127
+      6    * CalibrationCollector (calib split): per (layer, hook) runnin
+         g max|x|
+  ⎿  Updated src/llmoutlierviewer/probe.py +1 -1
+      1  """[Track 1] Build the probe set: calibration + evaluation split
+         s.
+      2 
+      3 -Spec (docs/data_contract.md, "Token sets"):                     
+      3 +Spec (the token sets of the data contract; see contract.py):    
+      4    * Source: NeelNanda/pile-10k (a Pile sample, Pythia's training
+          distribution).
+      5    * Tokenize with the Pythia tokenizer (identical for all sizes
+         and steps). No BOS.
+      6    * Pick N_CALIB + N_EVAL documents at random among those with >
+         = SEQ_LEN tokens and
+  ⎿  Updated src/llmoutlierviewer/stats.py +2 -1
+       4  gets one hooked input x of shape [batch, seq, channels] and fol
+          ds it into running
+       5  per-channel totals for that (layer, hook). Nothing is stored pe
+          r token.
+       6 
+       7 -After the pass, result() turns the totals into (docs/data_contr
+         -act.md):                                                       
+       7 +After the pass, result() turns the totals into the per-channel 
+         +stats of the data                                              
+       8 +contract (see contract.py):                                    
+       9      max_abs         max_t |x[t, c]|
+      10      rms             sqrt(mean_t x[t, c]^2)
+      11      max_abs_nopos0  max_t |x[t, c]| over tokens at position >=
+          1
+  ⎿  Updated src/llmoutlierviewer/pilot.py +1 -1
+      53 
+      54 
+      55  def kurtosis(rms: np.ndarray) -> np.ndarray:
+      56 -    """mean_c(rms^4) / mean_c(rms^2)^2 per layer (docs/data_con
+         -tract.md); rms is [layers, C]."""                              
+      56 +    """mean_c(rms^4) / mean_c(rms^2)^2 per layer (as in manifes
+         +t.json); rms is [layers, C]."""                                
+      57      r2 = rms.astype(np.float64) ** 2
+      58      return (r2**2).mean(axis=-1) / np.maximum(r2.mean(axis=-1)
+          ** 2, 1e-30)
+      59 
+  ⎿  … +2 files changed
+     visualization/js/loader.js
+     CONTRIBUTING.md
+
+● None of the submitted code or docs point into docs/ anymore. Each comment now
+  points at contract.py, which defines the data format, or at the files that
+  write and check it:
+
+  - src/llmoutlierviewer/contract.py: the top comment now says what the data
+    contract is (the files the pipeline writes to visualization/data/<dataset>/
+    and the browser reads). It names export.py, validate.py and loader.js as the
+    files to keep in sync.
+  - quant.py, probe.py, stats.py: the "Spec" lines now say "see contract.py".
+  - pilot.py: the kurtosis comment now says "(as in manifest.json)".
+  - visualization/js/loader.js: the header comment now gives the format as
+    src/llmoutlierviewer/contract.py.
+  - CONTRIBUTING.md: removed docs/data_contract.md from the shared-files table
+    and from the "Changing the data contract" steps.
+
+  The only matches left are in .gitignore. Those lines only exclude the LaTeX
+  template files under docs/ and do nothing if the folder is missing, so I left
+  them.
+
+  These are comment-only changes. Ruff and the test suite still pass (15 passed,
+  5 skipped), and nothing is committed.
+
+✻ Cogitated for 17s · done 8:07 PM
+
+❯ Let's clean up the report. Let's remove the abstract since the assignment     
+  doesn't ask for it. Let's remove the introduction as well. The reader already 
+  has some information about the goals and such from our previous reports and   
+  presentations. We should start with the updated system. The updated system    
+  section should stick to highlighting updated changes rather than describing   
+  the system from scratch. Section 2.2 can be the first part of section 2 and   
+  can be shortened considerably. A single sentence description of what each     
+  view shows as an overview. Section 2.3 and 2.4 can stay. We can remove Figure 
+  2, Table 1, Figure 3, Figure 4, Figure 5, Figure 6, and Figure 7. For the     
+  text highlighted red, we had 6 members in the user study, session and length  
+  and setting can be left out, and we can remove the Partner's views section in 
+  Table 2. Overall, we need to think less about it being a research paper and   
+  more a short report about the changes we made since the prototype and the     
+  evaluation methods and results. The excessive amount of figures make the      
+  report really hard to read as it is now.                                      
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Bash(cd "/home/netvarka/Documents/School/Data
+      Visualization/LLMOutlierViewer/docs/final"; python3 - <<'EOF'
+      import re…)
+  ⎿  166:    User study & 6 lab members with quantization experience &
+     178:Six members of our lab took part. All work on machine learning, an
+     d
+     … +22 lines (ctrl+o to expand)
+  ⎿  1 file changed (binary, mode only or too large to show)
+     docs/final/Final_Report_Vasudev_Agarwal_Saharsh_Koganti.tex
+
+● Only four sources are still cited, so I'll trim the reference list to match,
+  then rebuild the PDF.
+
+● Bash(cd "/home/netvarka/Documents/School/Data
+      Visualization/LLMOutlierViewer/docs/final"; python3 - <<'EOF'
+      import re…)
+  ⎿  exit 0
+     Pages:           4
+     grid.png
+     … +4 lines (ctrl+o to expand)
+  ⎿  Updated docs/final/Final_Report_Vasudev_Agarwal_Saharsh_Koganti.tex +3
+     -76
+      69 
+      70  This report covers what changed in the Outlier Emergence Explor
+          er since the
+      71  prototype, how we evaluated it, and what we found. The scope is
+           unchanged:
+      72 -five linked views over 26 Pythia-410M checkpoints (\cref{fig:te
+         -aser}).                                                        
+      72 +five linked views over 26 Pythia-410M~\cite{biderman2023pythia}
+      73 +checkpoints (\cref{fig:teaser}).                               
+      74  \begin{itemize}
+      75    \item \textbf{A Emergence overview:} kurtosis by training ste
+          p and layer,
+      76          with the W8A8 / full-precision perplexity ratio below i
+          t.
+     ...
+      483  % ------------------------------------------------------------
+           ---------------
+      484  % References are inline (no .bib file to track). VIS style: so
+           rted
+      485  % alphabetically by first author's last name.
+      485 -\begin{thebibliography}{10}                                   
+      486 +\begin{thebibliography}{4}                                    
+      487 
+      488  \bibitem{biderman2023pythia}
+      489  S.~Biderman, H.~Schoelkopf, Q.~Anthony, et~al.
+     ...
+      491    and scaling.
+      492  \newblock In \emph{Proc.\ ICML}, 2023. arXiv:2304.01373.
+      493 
+      493 -\bibitem{boggust2025compress}                                 
+      494 -A.~Boggust et~al.                                             
+      495 -\newblock Compress and Compare: Interactively evaluating effic
+          -iency and                                                     
+      496 -  behavior across {ML} model compression experiments.         
+      497 -\newblock \emph{IEEE Transactions on Visualization and Compute
+          -r Graphics},                                                  
+      498 -  2025. arXiv:2408.03274.                                     
+      499 -                                                              
+      500 -\bibitem{bondarenko2023quantizable}                           
+      501 -Y.~Bondarenko, M.~Nagel, and T.~Blankevoort.                  
+      502 -\newblock Quantizable transformers: Removing outliers by helpi
+          -ng attention                                                  
+      503 -  heads do nothing.                                           
+      504 -\newblock In \emph{Proc.\ NeurIPS}, 2023.                     
+      505 -                                                              
+      506 -\bibitem{dettmers2022llmint8}                                 
+      507 -T.~Dettmers, M.~Lewis, Y.~Belkada, and L.~Zettlemoyer.        
+      508 -\newblock {LLM.int8()}: 8-bit matrix multiplication for transf
+          -ormers at scale.                                              
+      509 -\newblock In \emph{Proc.\ NeurIPS}, 2022. arXiv:2208.07339.   
+      510 -                                                              
+      494  \bibitem{he2024outlier}
+      495  B.~He et~al.
+     … +74 lines (ctrl+o to expand)
+  ⎿  … +1 file changed
+     docs/final/Final_Report_Vasudev_Agarwal_Saharsh_Koganti.pdf
+
+  Read 1 file, ran 1 shell command (ctrl+o to expand)
+
+● I've cut the report from 6 pages to 4. It builds with no errors and no
+  overflow, and I checked every page of the rendered PDF.
+
+  - Removed: the abstract, keywords, the introduction, the "Overview and Data"
+    subsection with the pipeline diagram, the views table, and all five per-view
+    figures with their paragraphs.
+  - Kept: the full-app screenshot at the top as the one figure. Tell me if you
+    want that gone too.
+  - New start: the report opens with section 1, "Updated System". One sentence
+    says it covers the changes since the prototype, the evaluation, and the
+    results. Then comes one bullet per view (A–E), one sentence each.
+  - Stayed as they were: "Improvements over the Prototype", with the changes
+    table, the reversed outline decision and the "still partial" note, and
+    "Implementation".
+  - Red placeholders filled: the user study now says 6 participants in the
+    methods table, the Participants paragraph and Limitations. I dropped the
+    session length and setting placeholder and removed the "Partner's views" row
+    from the changes table.
+  - References: I deleted those cited only in the removed introduction. The
+    report now cites four papers: Pythia, He et al., Nrusimha et al. and Sun et
+    al.
+
+  The evaluation sections, results, reflection, source code and AI use sections
+  are otherwise unchanged. Nothing is committed.
+
+✻ Sautéed for 46s · done 8:22 PM
+
+❯ Can we make the modification in the Still Partial section in section 1.1?     
+  This way we can just add it to the changes?                                   
+
+  Read 1 file, ran 1 shell command (ctrl+o to expand)
+
+● I'll implement it in View B to match View A: a dashed outline around each
+  layer column brushed in View E, for the current hook.
+
+● Bash(cd "/home/netvarka/Documents/School/Data
+      Visualization/LLMOutlierViewer/visualization/js/views"; python3 - <<'EOF'
+      f="channel_matrix.js"; b=open(f).read()…)
+  ⎿  ok
+     quant_impact.js:5:// Points animate (d3.transition) when the step chan
+     ges. d3.brush ->
+     … +11 lines (ctrl+o to expand)
+  ⎿  Updated visualization/js/views/channel_matrix.js +15
+       7  // always shown; small dots mark its cells above the threshold,
+           and the threshold is marked
+       8  // on the color bar. Cells are drawn on a <canvas>; axes, label
+          s and highlights are SVG.
+       9  // For non-residual hooks a note says rows are not the same coo
+          rdinate across layers.
+      10 +// Layers brushed in View E (state.highlighted, current hook) g
+         +et a dashed column outline,                                    
+      11 +// as in View A.                                               
+      12  // Interactions: click row label -> state.set({channel}); click
+           cell -> also set layer.
+      13  import { magnitudeScale } from "../colors.js";
+      14  import { formatStep } from "../scales.js";
+     ...
+      79    const labels = g.append("g").attr("class", "matrix-labels");
+      80    const empty = g.append("text").attr("class", "chart-empty").a
+          ttr("x", innerW / 2)
+      81      .attr("y", PLOT_H / 2).attr("text-anchor", "middle");
+      82 +  const layerMarks = g.append("g").style("pointer-events", "non
+         +e");                                                           
+      83    const rowMark = g.append("rect").attr("fill", "none").attr("s
+          troke", "var(--accent)")
+      84      .attr("stroke-width", 1.5).style("pointer-events", "none");
+      85    const cellMark = g.append("rect").attr("fill", "none").attr("
+          stroke", "var(--text-primary)")
+     ...
+      212        .attr("width", x.bandwidth() + 2).attr("height", rowH +
+           2);
+      213    }
+      214 
+      215 +  // Layers brushed in View E, for the current hook: dashed co
+          +lumn outlines (as in View A).                                 
+      216 +  function drawHighlights(s) {                                
+      217 +    const cols = [...new Set(s.highlighted.filter((h) => h.hoo
+          +k === s.hook).map((h) => h.layer))];                          
+      218 +    layerMarks.selectAll("rect").data(cols, (l) => l).join("re
+          +ct")                                                          
+      219 +      .attr("x", (l) => x(l) - 2).attr("width", x.bandwidth() 
+          ++ 4)                                                          
+      220 +      .attr("y", -2).attr("height", PLOT_H + 4)               
+      221 +      .attr("fill", "none").attr("stroke", "var(--text-primary
+          +)")                                                           
+      222 +      .attr("stroke-width", 1.2).attr("stroke-dasharray", "4 2
+          +");                                                           
+      223 +  }                                                           
+      224 +                                                              
+      225    function drawLegend(color, lo, hi, stat) {
+      226      legend.selectAll("*").remove();
+      227      defs.selectAll("*").remove();
+     ...
+      278      });
+      279 
+      280    render(state.get());
+      281 +  drawHighlights(state.get());                                
+      282    state.subscribe((s, changed) => {
+      283      if (["step", "hook", "hidePos0", "channel", "layer"].some(
+           (k) => changed.has(k))) render(s);
+      284 +    if (changed.has("highlighted") || changed.has("hook")) dra
+          +wHighlights(s);                                               
+      285    });
+      286  }
+
+● Now I'll test it in the browser by dragging a brush over View E, then
+  screenshotting Views B and A.
+
+  Ran 1 shell command · 1 failed (ctrl+o to expand)
+
+● The drag didn't select any points, probably because I aimed at the wrong
+  element. I'll target the brush's own overlay instead.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● The brush area sits below the visible window, so the mouse never reached it.
+  I'll scroll to it first.
+
+  Read 1 file, ran 1 shell command (ctrl+o to expand)
+
+● Brushing the high-error mlp_down_in points cleared the View B outlines once I
+  switched the hook to qkv_in, matching View A with no console errors. I'm
+  updating the report next. · summary
+  Ran 1 shell command (ctrl+o to expand)
+
+● Bash(cd "/home/netvarka/Documents/School/Data
+      Visualization/LLMOutlierViewer/docs/final"; python3 - <<'EOF'
+      f="Final_Report_Vasudev_Agarwal_Saharsh_Koganti.tex"; b=o…)
+  ⎿  exit 0
+     Pages:           4
+      M .gitignore
+     … +17 lines (ctrl+o to expand)
+  ⎿  Updated docs/final/Final_Report_Vasudev_Agarwal_Saharsh_Koganti.tex +3
+     -5
+      113      View B & Taller matrix with a channel axis title. The colo
+           r bar is as
+      114        tall as the matrix and marks the user's threshold. Cells
+            of the
+      115        selected channel above the threshold get a small dot. To
+           oltip reduced
+      116 -      to channel, layer, and ``Max Abs = $v$''. \\            
+      116 +      to channel, layer, and ``Max Abs = $v$''. Layers brushed
+          + in View E                                                    
+      117 +      now get a dashed column outline, as in View A; this comp
+          +letes the last                                                
+      118 +      of our 16 planned functions. \\                         
+      119      View D & The diverging scale's midpoint changed from near-
+           black to light
+      120        gray, so near-zero tokens are readable. Larger text; com
+           pact trigger
+      121        locations that jump to the passage when clicked. \\
+     ...
+      135  dots only on the selected channel's row, which is the row the
+           user is
+      136  reading.
+      137 
+      136 -\paragraph{Still partial.}                                    
+      137 -Brushing points in View E highlights their layers in View A bu
+          -t not yet in                                                  
+      138 -View B.                                                       
+      139 -                                                              
+      138  \subsection{Implementation}
+      139  The pipeline is a Python package managed with \texttt{uv}; its
+            39 unit
+      140  tests compare statistics and fake quantization against hand-co
+           mputed NumPy
+  ⎿  … +1 file changed
+     docs/final/Final_Report_Vasudev_Agarwal_Saharsh_Koganti.pdf
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● View B now highlights layers brushed in View E, the same way View A does. With
+  that, all 16 planned functions from the prototype are done.
+
+  In the app (visualization/js/views/channel_matrix.js):
+  - When you brush points in View E, each brushed layer gets a dashed outline
+    around its column in View B. It's the same dashed style View A uses for its
+    rows.
+  - Only brushed layers for the current hook are outlined, as in View A.
+    Brushing mlp_down_in points shows outlines while the hook selector is on
+    mlp_down_in, and they disappear if you switch to qkv_in.
+  - Clearing the brush or changing the hook updates the outlines without
+    redrawing the whole matrix.
+
+  I tested it in headless Firefox. I set the hook to mlp_down_in and dragged a
+  brush over the high-error points in View E. View B outlined layers 3, 4, 5, 6,
+  20 and 23, the outlines cleared when I switched to qkv_in, and there were no
+  console errors.
+
+  In the report:
+  - I removed the "Still partial" paragraph.
+  - The View B row of the changes table now ends with: "Layers brushed in View E
+    now get a dashed column outline, as in View A; this completes the last of
+    our 16 planned functions."
+
+  The PDF rebuilds cleanly and is still 4 pages. Nothing is committed.
+
+✻ Sautéed for 1m 20s · done 8:25 PM
+
+❯ Can we find a way to move Table 4 out of the references and onto the main     
+  conten of the paper?                                                          
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Table 4 is full-width and LaTeX keeps pushing it to the last page because it
+  sits after Table 3. I'm moving it up to sit right after Table 3 so both land
+  at the top of page 3. · summary
+
+● Bash(cd "/home/netvarka/Documents/School/Data
+      Visualization/LLMOutlierViewer/docs/final";
+      f=Final_Report_Vasudev_Agarwal_Saharsh_Koganti.tex; cp $f
+      /tmp/claude-1000/…)
+  ⎿  exit 0
+     Pages:           4
+     grid.png
+     … +2 lines (ctrl+o to expand)
+  ⎿  Updated docs/final/Final_Report_Vasudev_Agarwal_Saharsh_Koganti.tex
+     +32 -31
+      289    \end{tabularx}
+      290  \end{table*}
+      291 
+      292 +\begin{table*}[tb]                                            
+      293 +  \caption{Predictions from prior work, tested with the tool.}
+      294 +  \label{tab:predictions}                                     
+      295 +  \small                                                      
+      296 +  \begin{tabularx}{\linewidth}{@{}p{4.2cm}p{2.6cm}Xl@{}}      
+      297 +    \toprule                                                  
+      298 +    \textbf{Prediction} & \textbf{Source} & \textbf{What the t
+          +ool showed} &                                                 
+      299 +    \textbf{Verdict} \\                                       
+      300 +    \midrule                                                  
+      301 +    Outlier channels appear early in training &               
+      302 +      \cite{he2024outlier, nrusimha2024mitigating} & \hook{qkv
+          +\_in} channel                                                 
+      303 +      357 (layer 8) crosses 6 between steps 1k and 2k; largest
+          + kurtosis                                                     
+      304 +      over layers is 2.9 at 5k, 31 at 10k, 145 at 30k (Views A
+          +, C) &                                                        
+      305 +      Confirmed \\                                            
+      306 +    Outliers persist across residual-stream layers &          
+      307 +      \cite{nrusimha2024mitigating} & Stripes in View B: chann
+          +el 357 above                                                  
+      308 +      6 in 21 of 24 layers, channel 728 in 18 & Confirmed \\  
+      309 +    Massive activations sit on the first token & \cite{sun2024
+          +massive} &                                                    
+      310 +      Channel 357 at step 10k, layer 8: position-0 mean Abs 14
+          +.8, every                                                     
+      311 +      other category 7.2 or less (View D) & Confirmed \\      
+      312 +    Massive activations act like fixed biases & \cite{sun2024m
+          +assive} & By                                                  
+      313 +      step 30k, channel 278 (layer 5) is about $-19$ on every 
+          +token (View                                                   
+      314 +      D) & Confirmed \\                                       
+      315 +    The MLP down-projection input stays free of outliers &    
+      316 +      \cite{nrusimha2024mitigating} & \hook{mlp\_down\_in} rea
+          +ches 110                                                      
+      317 +      (\hook{qkv\_in}: 65); its kurtosis reaches 721 at 143k; 
+          +worst W8A8                                                    
+      318 +      error is \hook{mlp\_down\_in} layer 4, 0.627, with A8 0.
+          +627 and W8                                                    
+      319 +      0.009 (Views A, E) & Contradicted \\                    
+      320 +    \bottomrule                                               
+      321 +  \end{tabularx}                                              
+      322 +\end{table*}                                                  
+      323 +                                                              
+      324  \paragraph{From one number to a plan.}
+      325  The participant started from the headline result: naive per-te
+           nsor W8A8 on
+      326  the final checkpoint raises perplexity from 10.6 to 25.5. They
+            noted that
+     ...
+      374  showed. Four held. The one that failed is the one that matters
+            most for
+      375  quantization.
+     … +35 lines (ctrl+o to expand)
+  ⎿  … +1 file changed
+     docs/final/Final_Report_Vasudev_Agarwal_Saharsh_Koganti.pdf
+
+  Read 1 file, ran 1 shell command (ctrl+o to expand)
+
+● Table 4 is now in the main content. It sits at the top of page 3, directly
+  under Table 3, on the same page as section 3.3 "Predictions from Prior Work",
+  which refers to it. Page 4 now has only the end of Future Work, Source Code,
+  AI Use and the references.
+
+  Full-width tables in this template can only go at the top of a page, and LaTeX
+  places them in source order. Table 4 came after Table 3 in the file, so it
+  was pushed to the next page. I moved it to just after Table 3 in the source,
+  so both fit together on page 3. The table's content is unchanged.
+
+  The PDF still builds cleanly at 4 pages. Nothing is committed.
+
+✻ Sautéed for 20s · done 8:28 PM
+
+※ recap: We're getting the final report ready to submit: it's now a clean 4-page PDF, Table 4 sits on page 3, and View B shows layers brushed in View E. Next, you review the PDF and tell me whether to commit. (turn off recaps in /config)
+
+❯ I think the report looks good now. I want to commit and push. I want to       
+  ignore the single upstream commit that we haven't pulled and make the current 
+  repo the most recent commit. Can we do this?                                  
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Answered Claude's questions:
+  ⎿  · Vasudev's unpulled commit on origin/main ("added prof. feedback") only 
+     adds ToDoElements.md at the repo root. How should I get past it? → Build on
+     it, delete file (Recommended)
+     · Which uncommitted changes should go into the commit? → Everything
+
+  Rebased onto origin/main, ran 1 shell command (ctrl+o to expand)
+
+● The commit is now on top of Vasudev's, and it removes his root
+  ToDoElements.md. Tests, lint and JS syntax checks pass. Pushing now.
+
+  Ran 1 shell command · 1 failed (ctrl+o to expand)
+
+● Your changes are committed and pushed to main on GitHub (abb8c3c). Your local
+  main matches GitHub, and ToDoElements.md is gone.
+
+  I rebased onto Vasudev's "added prof. feedback" commit and deleted the
+  ToDoElements.md it added, so the files are the same as if it had been skipped.
+  His commit stays in the history, but its only effect, that file, is undone.
+  This was a normal push, so Vasudev can pull without any extra steps.
+
+  The commit includes:
+  - Final report: the .tex, the PDF and the six new screenshots in docs/final/.
+  - View B: dashed outlines on the layers brushed in View E.
+  - Cleanup: README.md, CONTRIBUTING.md and the code comments no longer point
+    into docs/.
+  - docs/: your deletions of the planning files, plus Vasudev's four AI chat
+    logs in docs/ChatLogs/.
+
+  Before committing, the tests (15 passed, 5 skipped), lint and the JavaScript
+  syntax checks all passed.
+
+  Git may display the deleted planning files and the new chat logs as renames in
+  the diff, since that's how it pairs a deletion with an addition. The actual
+  contents are correct.
+
+✻ Baked for 29s · done 8:35 PM
+
+❯ Can we now also remove the development branches?                              
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+● Both branches can be deleted: dev/emergence-quant is fully merged, and
+  dev/channels-tokens has one unmerged commit that only swaps in a
+  branch-workflow README, so nothing is lost. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Both development branches are deleted, on GitHub and locally. main is now the
+  only branch.
+
+  The one change that wasn't on main was the Track 1 README on
+  dev/channels-tokens. That guide no longer exists on any branch.
+
+  Vasudev will still have his local copies of the branches. He can clear them
+  with git fetch --prune and git branch -D dev/emergence-quant 
+  dev/channels-tokens.
+
+  Some files still describe the two-branch workflow:
+  - README.md: the "Team and work split" table has a Branch row naming the
+    deleted branches.
+  - CONTRIBUTING.md: it describes the personal branches and the sync and merge
+    routine.
+  - scripts/sync_main.sh and scripts/merge_to_main.sh: the helper scripts for
+    that routine, which don't apply anymore.
+
+  Want me to remove the branch row, cut the branch workflow from
+  CONTRIBUTING.md, and delete the two scripts? That would be one more commit and
+  push.
+
+✻ Baked for 17s · done 8:36 PM
+
+❯ I think we can leave CONTRIBUTING.md as is. Just remove the branches and      
+  delete the scripts                                                            
+
+  Ran 1 shell command (ctrl+o to expand)
+
+● Bash(cd "/home/netvarka/Documents/School/Data Visualization/LLMOutlierViewer";
+      python3 - <<'EOF'
+      f="README.md"; b=open(f).read()…)
+  ⎿  M  README.md
+     D  scripts/merge_to_main.sh
+     D  scripts/sync_main.sh
+     … +12 lines (ctrl+o to expand)
+  ⎿  Updated README.md -4
+      80  src/llmoutlierviewer/     Python pipeline (package; CLI entry p
+          oint `oee`)
+      81  tests/                    pytest
+      82  visualization/            D3 v7 app: index.html, js/ (shared),
+          js/views/ (one file per view)
+      83 -scripts/                  branch sync / merge helpers          
+      83  data/                     local scratch: probe set, pilot outpu
+          t, HF cache (git-ignored)
+      84  ```
+      85 
+     ...
+      103 
+      104  | | Track 1 · Channels & Tokens | Track 2 · Emergence & Quanti
+           zation |
+      105  |---|---|---|
+      107 -| Branch | `dev/channels-tokens` | `dev/emergence-quant` |    
+      106  | Backend | probe set, per-channel stats, token triggers | fak
+           e W8A8, local error, perplexity, pilot, full run |
+      107  | Views | B, C, D | A, E, app shell + controls |
+      108 
+      111 -Details are in each branch's `README.md`.                     
+      112 -                                                              
+      109  ## Notes
+      110 
+      111  - Quantization is **simulated** (fake quantization in FP32). I
+           t measures
+  ⎿  Deleted scripts/merge_to_main.sh -37
+       1 -#!/usr/bin/env bash                                            
+       2 -# Open a pull request that merges the current personal branch i
+         -nto main,                                                      
+       3 -# without this branch's README.md.                             
+       4 -set -euo pipefail                                              
+       5 -                                                               
+       6 -branch=$(git rev-parse --abbrev-ref HEAD)                      
+       7 -if [[ "$branch" == "main" || "$branch" == pr/* ]]; then        
+       8 -  echo "Run this from your personal branch." >&2               
+       9 -  exit 1                                                       
+      10 -fi                                                             
+      11 -                                                               
+      12 -here=$(dirname "$0")                                           
+      13 -"$here/sync_main.sh"                                           
+      14 -                                                               
+      15 -echo "Running checks..."                                       
+      16 -uv run ruff check .                                            
+      17 -uv run ruff format --check .                                   
+      18 -uv run pytest -q                                               
+      19 -                                                               
+      20 -pr_branch="pr/${branch//\//-}-$(date +%Y%m%d-%H%M)"            
+      21 -git switch -c "$pr_branch"                                     
+      22 -git checkout origin/main -- README.md                          
+      23 -if ! git diff --cached --quiet; then                           
+      24 -  git commit -m "Keep main README for merge of $branch"        
+      25 -fi                                                             
+      26 -git push -u origin "$pr_branch"                                
+      27 -                                                               
+      28 -title="Merge $branch into main ($(date +%Y-%m-%d))"            
+      29 -if command -v gh >/dev/null 2>&1; then                         
+      30 -  gh pr create --base main --head "$pr_branch" --title "$title"
+         - --fill-verbose || true                                        
+      31 -else                                                           
+      32 -  remote=$(git remote get-url origin | sed -E 's#^git@[^:]+:#ht
+         -tps://github.com/#; s#\.git$##')                               
+      33 -  echo "Open the PR at: $remote/compare/main...$pr_branch?expan
+         -d=1"                                                           
+      34 -fi                                                             
+      35 -                                                               
+      36 -git switch "$branch"                                           
+      37 -echo "Back on $branch. After the PR is merged: git push origin 
+         ---delete $pr_branch"                                           
+  ⎿  Deleted scripts/sync_main.sh -34
+       1 -#!/usr/bin/env bash                                            
+       2 -# Merge the latest origin/main into the current personal branch
+         -, keeping this branch's README.md.                             
+       3 -set -euo pipefail                                              
+       4 -                                                               
+       5 -branch=$(git rev-parse --abbrev-ref HEAD)                      
+       6 -if [[ "$branch" == "main" ]]; then                             
+       7 -  echo "You are on main. Switch to your personal branch first."
+         - >&2                                                           
+       8 -  exit 1                                                       
+       9 -fi                                                             
+      10 -if ! git diff --quiet || ! git diff --cached --quiet; then     
+      11 -  echo "You have uncommitted changes. Commit or stash them firs
+         -t." >&2                                                        
+      12 -  exit 1                                                       
+      13 -fi                                                             
+      14 -                                                               
+      15 -git fetch origin                                               
+      16 -if git merge-base --is-ancestor origin/main HEAD; then         
+      17 -  echo "Already up to date with origin/main."                  
+      18 -  exit 0                                                       
+      19 -fi                                                             
+      20 -                                                               
+      21 -# Merge without committing so README.md can be pinned to this b
+         -ranch's version.                                               
+      22 -git merge --no-ff --no-commit origin/main >/dev/null 2>&1 || tr
+         -ue                                                             
+      23 -git checkout HEAD -- README.md 2>/dev/null || true             
+      24 -                                                               
+      25 -conflicts=$(git diff --name-only --diff-filter=U)              
+      26 -if [[ -n "$conflicts" ]]; then                                 
+      27 -  echo "Merge conflicts to resolve by hand:" >&2               
+      28 -  echo "$conflicts" | sed 's/^/  /' >&2                        
+      29 -  echo "Fix them, then: git add <files> && git commit --no-edit
+         -" >&2                                                          
+      30 -  exit 1                                                       
+      31 -fi                                                             
+      32 -                                                               
+      33 -git commit --no-edit                                           
+      34 -echo "Merged origin/main into $branch (README.md kept)."       
+
+  Pushed to main (ctrl+o to expand)
+
+● I removed the branch names and deleted the scripts, then committed and pushed
+  to main (2ae37d4).
+
+  - scripts/ deleted: both sync_main.sh and merge_to_main.sh, so the folder is
+    gone.
+  - README.md:
+    - The Branch row is gone from the "Team and work split" table; it still
+      shows each track's backend and views.
+    - I removed the "Details are in each branch's README.md" line.
+    - I removed the scripts/ line from the repository layout.
+  - CONTRIBUTING.md is unchanged, as you asked.
+
+  Two other files still mention scripts/merge_to_main.sh in text: the pull
+  request template (.github/pull_request_template.md) and the error message of a
+  CI check in .github/workflows/ci.yml. The CI check only fails a pull request
+  that would replace main's README, so it doesn't affect pushes to main. I left
+  both alone; tell me if you want those lines removed too.
+
+✻ Crunched for 14s · done 8:37 PM
