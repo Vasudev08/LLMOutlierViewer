@@ -80,7 +80,6 @@ Use `--model pythia-14m` on any command for a seconds-long debugging run.
 src/llmoutlierviewer/     Python pipeline (package; CLI entry point `oee`)
 tests/                    pytest
 visualization/            D3 v7 app: index.html, js/ (shared), js/views/ (one file per view)
-scripts/                  branch sync / merge helpers
 data/                     local scratch: probe set, pilot output, HF cache (git-ignored)
 ```
 
@@ -104,11 +103,8 @@ views work identically on mock and real data.
 
 | | Track 1 · Channels & Tokens | Track 2 · Emergence & Quantization |
 |---|---|---|
-| Branch | `dev/channels-tokens` | `dev/emergence-quant` |
 | Backend | probe set, per-channel stats, token triggers | fake W8A8, local error, perplexity, pilot, full run |
 | Views | B, C, D | A, E, app shell + controls |
-
-Details are in each branch's `README.md`.
 
 ## Notes
 
