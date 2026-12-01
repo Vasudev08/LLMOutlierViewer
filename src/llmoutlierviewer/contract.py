@@ -1,6 +1,8 @@
-"""Constants and index helpers for the data contract (docs/data_contract.md).
+"""Constants and index helpers for the data contract: the files the pipeline writes
+to visualization/data/<dataset>/ and the browser reads (export.py writes them,
+validate.py checks them).
 
-Keep this file, docs/data_contract.md, and visualization/js/loader.js in sync.
+Keep this file, export.py, validate.py, and visualization/js/loader.js in sync.
 """
 
 from __future__ import annotations

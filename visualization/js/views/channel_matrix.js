@@ -7,6 +7,8 @@
 // always shown; small dots mark its cells above the threshold, and the threshold is marked
 // on the color bar. Cells are drawn on a <canvas>; axes, labels and highlights are SVG.
 // For non-residual hooks a note says rows are not the same coordinate across layers.
+// Layers brushed in View E (state.highlighted, current hook) get a dashed column outline,
+// as in View A.
 // Interactions: click row label -> state.set({channel}); click cell -> also set layer.
 import { magnitudeScale } from "../colors.js";
 import { formatStep } from "../scales.js";
@@ -77,6 +79,7 @@ export function createChannelMatrixView(el, { data, state }) {
   const labels = g.append("g").attr("class", "matrix-labels");
   const empty = g.append("text").attr("class", "chart-empty").attr("x", innerW / 2)
     .attr("y", PLOT_H / 2).attr("text-anchor", "middle");
+  const layerMarks = g.append("g").style("pointer-events", "none");
   const rowMark = g.append("rect").attr("fill", "none").attr("stroke", "var(--accent)")
     .attr("stroke-width", 1.5).style("pointer-events", "none");
   const cellMark = g.append("rect").attr("fill", "none").attr("stroke", "var(--text-primary)")
@@ -209,6 +212,16 @@ export function createChannelMatrixView(el, { data, state }) {
       .attr("width", x.bandwidth() + 2).attr("height", rowH + 2);
   }
 
+  // Layers brushed in View E, for the current hook: dashed column outlines (as in View A).
+  function drawHighlights(s) {
+    const cols = [...new Set(s.highlighted.filter((h) => h.hook === s.hook).map((h) => h.layer))];
+    layerMarks.selectAll("rect").data(cols, (l) => l).join("rect")
+      .attr("x", (l) => x(l) - 2).attr("width", x.bandwidth() + 4)
+      .attr("y", -2).attr("height", PLOT_H + 4)
+      .attr("fill", "none").attr("stroke", "var(--text-primary)")
+      .attr("stroke-width", 1.2).attr("stroke-dasharray", "4 2");
+  }
+
   function drawLegend(color, lo, hi, stat) {
     legend.selectAll("*").remove();
     defs.selectAll("*").remove();
@@ -265,7 +278,9 @@ export function createChannelMatrixView(el, { data, state }) {
     });
 
   render(state.get());
+  drawHighlights(state.get());
   state.subscribe((s, changed) => {
     if (["step", "hook", "hidePos0", "channel", "layer"].some((k) => changed.has(k))) render(s);
+    if (changed.has("highlighted") || changed.has("hook")) drawHighlights(s);
   });
 }

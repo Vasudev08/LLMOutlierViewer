@@ -1,4 +1,4 @@
-// Loads one dataset directory (see docs/data_contract.md). Keep in sync with contract.py.
+// Loads one dataset directory (format: src/llmoutlierviewer/contract.py). Keep in sync with it.
 //
 //   const data = await loadDataset("mock");
 //   data.summary(3000, 7, "qkv_in").kurtosis

@@ -1,6 +1,6 @@
 """[Track 1] Build the probe set: calibration + evaluation splits.
 
-Spec (docs/data_contract.md, "Token sets"):
+Spec (the token sets of the data contract; see contract.py):
   * Source: NeelNanda/pile-10k (a Pile sample, Pythia's training distribution).
   * Tokenize with the Pythia tokenizer (identical for all sizes and steps). No BOS.
   * Pick N_CALIB + N_EVAL documents at random among those with >= SEQ_LEN tokens and

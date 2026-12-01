@@ -4,7 +4,8 @@ StatsCollector is fed by hooks.run_pass over the *eval* split. Every call to obs
 gets one hooked input x of shape [batch, seq, channels] and folds it into running
 per-channel totals for that (layer, hook). Nothing is stored per token.
 
-After the pass, result() turns the totals into (docs/data_contract.md):
+After the pass, result() turns the totals into the per-channel stats of the data
+contract (see contract.py):
     max_abs         max_t |x[t, c]|
     rms             sqrt(mean_t x[t, c]^2)
     max_abs_nopos0  max_t |x[t, c]| over tokens at position >= 1

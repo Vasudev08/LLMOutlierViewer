@@ -41,7 +41,7 @@ open a small PR or message your partner.
 
 | Owner | Files |
 |---|---|
-| **Shared** (PR to `main`, both review) | `docs/data_contract.md`, `contract.py`, `export.py`, `validate.py`, `mock.py`, `hooks.py`, `checkpoints.py`, `config.py`, `probe_io.py`, `cli.py`, `visualization/js/{state,loader,scales,colors,tooltip}.js`, `style.css`, `pyproject.toml` |
+| **Shared** (PR to `main`, both review) | `contract.py`, `export.py`, `validate.py`, `mock.py`, `hooks.py`, `checkpoints.py`, `config.py`, `probe_io.py`, `cli.py`, `visualization/js/{state,loader,scales,colors,tooltip}.js`, `style.css`, `pyproject.toml` |
 | **Track 1** | `probe.py`, `stats.py`, `tokens.py`, `views/channel_matrix.js`, `views/trajectory.js`, `views/tokens.js`, their tests |
 | **Track 2** | `quant.py`, `perplexity.py`, `pilot.py`, `run.py`, `views/emergence.js`, `views/quant_impact.js`, `main.js`, `index.html`, their tests |
 
@@ -51,7 +51,7 @@ directly on your branch, just mention them in the PR description.
 ### Changing the data contract
 
 The contract is the interface between the pipeline and the views. Change
-`docs/data_contract.md`, `contract.py`, the writer/validator/mock, and
+`contract.py`, the writer/validator/mock, and
 `loader.js` **together in one PR to main**, bump `SCHEMA_VERSION`, and tell your
 partner to sync. Never change the format on one side only.
 

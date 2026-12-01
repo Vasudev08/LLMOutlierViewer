@@ -1,6 +1,6 @@
 """[Track 2] Simulated W8A8 quantization.
 
-Spec (docs/data_contract.md, "Scalar summaries" and "Perplexity"):
+Spec (the per-layer errors and perplexity in manifest.json; see contract.py):
   * quantize(v, scale): symmetric INT8, clamp(round(v / s), -127, 127) * s
   * weight scales: per output channel, max_j |W[o, j]| / 127
   * CalibrationCollector (calib split): per (layer, hook) running max|x|

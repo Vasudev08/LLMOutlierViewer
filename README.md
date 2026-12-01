@@ -28,8 +28,6 @@ effects in static figures.
 | D · Token view | Probe text shaded by a channel's activation; which token types trigger it |
 | E · Quantization impact | Outlier severity vs. local W8A8 error for every layer and hook |
 
-Full plan: [`docs/outlier_emergence_explorer.md`](docs/outlier_emergence_explorer.md) ·
-Data formats: [`docs/data_contract.md`](docs/data_contract.md) ·
 How we work: [`CONTRIBUTING.md`](CONTRIBUTING.md)
 
 ---
@@ -79,7 +77,6 @@ Use `--model pythia-14m` on any command for a seconds-long debugging run.
 ## Repository layout
 
 ```
-docs/                     plan + data contract
 src/llmoutlierviewer/     Python pipeline (package; CLI entry point `oee`)
 tests/                    pytest
 visualization/            D3 v7 app: index.html, js/ (shared), js/views/ (one file per view)
@@ -94,7 +91,7 @@ Pythia checkpoint ──► hooks.run_pass ──► Collectors (stats, tokens, 
                                               │
                                               ▼
                          export.DatasetWriter ──► visualization/data/<dataset>/
-                                                          │   (format: docs/data_contract.md)
+                                                          │
                                                           ▼
                               loader.js ──► state.js ◄──► views A–E (D3)
 ```
@@ -111,8 +108,7 @@ views work identically on mock and real data.
 | Backend | probe set, per-channel stats, token triggers | fake W8A8, local error, perplexity, pilot, full run |
 | Views | B, C, D | A, E, app shell + controls |
 
-Details are in each branch's `README.md` and in the plan's
-"Division of Work" section.
+Details are in each branch's `README.md`.
 
 ## Notes
 
@@ -126,5 +122,11 @@ Details are in each branch's `README.md` and in the plan's
 
 ## References
 
-See the reference list at the end of the [plan](docs/outlier_emergence_explorer.md#references).
+- Biderman et al. Pythia: A suite for analyzing large language models across training and scaling. ICML 2023.
+- Dettmers et al. LLM.int8(): 8-bit matrix multiplication for transformers at scale. NeurIPS 2022.
+- He et al. Understanding and minimising outlier features in transformer training. NeurIPS 2024.
+- Nrusimha et al. Mitigating the impact of outlier channels for language model quantization with activation regularization. arXiv:2404.03605, 2024.
+- Sun et al. Massive activations in large language models. COLM 2024.
+- Xiao et al. SmoothQuant: Accurate and efficient post-training quantization for large language models. ICML 2023.
+
 D3.js v7.9.0 is vendored under `visualization/vendor/` (ISC license).

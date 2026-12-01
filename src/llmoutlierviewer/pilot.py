@@ -53,7 +53,7 @@ class PilotStatsCollector(Collector):
 
 
 def kurtosis(rms: np.ndarray) -> np.ndarray:
-    """mean_c(rms^4) / mean_c(rms^2)^2 per layer (docs/data_contract.md); rms is [layers, C]."""
+    """mean_c(rms^4) / mean_c(rms^2)^2 per layer (as in manifest.json); rms is [layers, C]."""
     r2 = rms.astype(np.float64) ** 2
     return (r2**2).mean(axis=-1) / np.maximum(r2.mean(axis=-1) ** 2, 1e-30)
 

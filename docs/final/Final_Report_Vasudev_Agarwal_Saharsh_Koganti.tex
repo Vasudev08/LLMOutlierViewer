@@ -1,0 +1,512 @@
+% Outlier Emergence Explorer -- Final Report (IEEE VIS / TVCG journal style)
+%
+% Template: IEEE VGTC TVCG journal-style LaTeX template, release 2026.06.26
+%   https://github.com/ieeevgtc/tvcg-journal-latex
+% Copy vgtc.cls and diamondrule.pdf from that repository (or from docs/proposal/)
+% into this directory before building (they are git-ignored).
+%
+% Build: latexmk -pdf Final_Report_Vasudev_Agarwal_Saharsh_Koganti.tex
+%        (from docs/final/)
+
+\documentclass[journal]{vgtc}
+
+\onlineid{0}
+\vgtccategory{Research}
+
+\title{Outlier Emergence Explorer: Linking Training Dynamics, Layers, Channels,
+  and Tokens to Quantization Error}
+
+\author{Saharsh Koganti and Vasudev Agarwal}
+
+\teaser{
+  \centering
+  \includegraphics[height=0.42\textheight, alt={Screenshot of the final system.
+    Global controls at the top. View A spans the full width: a kurtosis
+    heatmap by training step and layer with a perplexity-ratio line below.
+    Below it, View B (channel by layer matrix with a threshold slider) and
+    View C (one channel's magnitude over training, one line per layer) sit
+    side by side, then View D (text shaded by activation, category bars and
+    a trigger list) and View E (scatter plot of outlier severity against
+    W8A8 error).}]{app_overview}
+  \caption{The final system on Pythia-410M at step 143k, with hook
+  \hook{qkv\_in}, channel 357, and layer 8 selected. View A has its own
+  full-width row; Views B--E fill two rows below it.}
+  \label{fig:teaser}
+}
+
+% Not a real VIS submission: drop the manuscript note and copyright box.
+\renewcommand{\manuscriptnotetxt}{}
+\nocopyrightspace
+
+% No author footer (class project). In journal mode vgtc.cls always prints the
+% footer list from \maketitle, so swallow that one \footnotetext call.
+\let\origfootnotetext\footnotetext
+\newcommand{\nofootnotetext}[2][]{}
+\let\origmaketitle\maketitle
+\renewcommand{\maketitle}{%
+  \let\footnotetext\nofootnotetext
+  \origmaketitle
+  \let\footnotetext\origfootnotetext}
+
+\graphicspath{{figs/}{./}}
+
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{amsmath}
+\usepackage{mathptmx}
+
+\setlist{nosep, leftmargin=*}
+
+\newcommand{\hook}[1]{\texttt{#1}}
+\newcommand{\repo}{\url{https://github.com/Vasudev08/LLMOutlierViewer}}
+
+\begin{document}
+
+% ---------------------------------------------------------------------------
+\firstsection{Updated System}
+
+\maketitle
+
+This report covers what changed in the Outlier Emergence Explorer since the
+prototype, how we evaluated it, and what we found. The scope is unchanged:
+five linked views over 26 Pythia-410M~\cite{biderman2023pythia}
+checkpoints (\cref{fig:teaser}).
+\begin{itemize}
+  \item \textbf{A Emergence overview:} kurtosis by training step and layer,
+        with the W8A8 / full-precision perplexity ratio below it.
+  \item \textbf{B Channel $\times$ layer:} each channel's Max Abs per layer at
+        the selected step, for channels above a user-set outlier threshold.
+  \item \textbf{C Channel trajectory:} the selected channel's Max Abs over
+        training, one line per layer.
+  \item \textbf{D Token view:} text shaded by the selected channel's
+        activation, with mean Abs per token category and the top triggering
+        tokens.
+  \item \textbf{E Quantization impact:} outlier severity against W8A8 error
+        for every layer and hook, with the activation-only and weight-only
+        split on hover.
+\end{itemize}
+
+\subsection{Improvements over the Prototype}
+The prototype had 15 of 16 planned functions working. After the prototype
+presentation we reviewed every view on real data for readability: text
+size, labels, consistency between views, and visual noise.
+\Cref{tab:changes} lists the changes.
+
+\begin{table}[tb]
+  \caption{Changes since the prototype.}
+  \label{tab:changes}
+  \small
+  \begin{tabularx}{\columnwidth}{@{}lX@{}}
+    \toprule
+    \textbf{Area} & \textbf{Change} \\
+    \midrule
+    Layout & View A gets its own full-width row. Every chart is sized to its
+      panel's pixel width and redrawn on resize, so text renders at its
+      intended size instead of being scaled down. \\
+    Type and labels & One type scale for all views (axis text 13\,px, axis
+      titles 15\,px). Every axis has a title, labels use the same terms in
+      every view (\emph{Max Abs}, \emph{Training step}, \emph{Layer}), and
+      every tooltip uses ``Label = value'' lines. Step-axis labels that
+      would collide are dropped. \\
+    Theme & One light theme regardless of the operating-system setting, so
+      colors look the same on every machine and in print. \\
+    View B & Taller matrix with a channel axis title. The color bar is as
+      tall as the matrix and marks the user's threshold. Cells of the
+      selected channel above the threshold get a small dot. Tooltip reduced
+      to channel, layer, and ``Max Abs = $v$''. Layers brushed in View E
+      now get a dashed column outline, as in View A; this completes the last
+      of our 16 planned functions. \\
+    View D & The diverging scale's midpoint changed from near-black to light
+      gray, so near-zero tokens are readable. Larger text; compact trigger
+      locations that jump to the passage when clicked. \\
+    Data & The real Pythia-410M dataset loads by default; the mock-data
+      label is gone. The local server disables caching, so edits show up on
+      reload. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\paragraph{A design decision we reversed.}
+To highlight cells above the threshold in View B, we first outlined every
+such cell in orange. On real data this outlined most of the matrix at late
+steps: it added clutter and no information that the color did not already
+carry. We replaced it with two quieter cues: the threshold drawn as a mark
+on the color bar, which shows which colors count as outliers, and small
+dots only on the selected channel's row, which is the row the user is
+reading.
+
+\subsection{Implementation}
+The pipeline is a Python package managed with \texttt{uv}; its 39 unit
+tests compare statistics and fake quantization against hand-computed NumPy
+values, and continuous integration also validates the mock dataset against
+the data contract and syntax-checks every JavaScript module. One checkpoint
+takes about 2.5 minutes on a Colab GPU and the full run about an hour. The
+front end has five view modules of 140--270 lines each, a loader, a store,
+and shared scale and color modules. \texttt{uv run oee serve} starts the
+app locally (\cref{sec:code}).
+
+% ---------------------------------------------------------------------------
+\section{Evaluation Procedure}
+\label{sec:procedure}
+
+We evaluated the system with three complementary methods: a task-based user
+study for usability, a case study for usefulness on a real quantization
+task, and our own check of the system's output against predictions from
+prior work for validity. \Cref{tab:methods} summarizes them.
+
+\begin{table}[tb]
+  \caption{Evaluation methods, participants, and metrics.}
+  \label{tab:methods}
+  \small
+  \begin{tabularx}{\columnwidth}{@{}lXX@{}}
+    \toprule
+    \textbf{Method} & \textbf{Participants} & \textbf{Metrics} \\
+    \midrule
+    User study & 6 lab members with quantization experience &
+      Task questions answered correctly; feedback on usefulness and gaps \\
+    Case study & One lab member quantizing Pythia-410M & Insights per view;
+      the resulting plan; limitations named \\
+    Prediction check & The authors & Each prediction confirmed or
+      contradicted, with evidence \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{User Study}
+\paragraph{Participants.}
+Six members of our lab took part. All work on machine learning, and
+all had quantized models before, so they match our primary user group:
+ML engineers who deploy quantized LLMs.
+
+\paragraph{Procedure.}
+Each session had four steps.
+\begin{enumerate}
+  \item \textbf{Introduction.} We explained what the tool is for and how to
+        use each view.
+  \item \textbf{Task questions.} Participants answered questions whose
+        answers we had already computed from the data, so a wrong answer
+        would point at a usability problem. \emph{Single-view} questions
+        tested each view alone, for example: ``At which training step does
+        layer 12 first exceed kurtosis 20 on \hook{mlp\_up\_in}?''
+        \emph{Multi-view} questions required the linked views, for example:
+        ``Find a channel and layer that is an outlier late in training but
+        not at step 1000. What tokens trigger it?''
+  \item \textbf{Relevance question.} ``If you had this tool in the past, do
+        you think quantizing your model would have been easier?''
+  \item \textbf{Open questions.} ``What questions do you have?''
+\end{enumerate}
+
+\paragraph{Metrics.}
+The share of task questions answered correctly, split into single-view and
+multi-view questions, and the participants' answers to the relevance and
+open questions, which we grouped into benefits, gaps, and questions.
+
+\subsection{Case Study: Planning the Quantization of Pythia-410M}
+The user study tests whether people can read the views. It does not test
+whether the views help with real work. For that we asked one lab member
+with quantization experience to use the tool on a realistic task: decide
+how to quantize the final Pythia-410M checkpoint to INT8. The participant
+wrote down their thoughts as they worked, including what each view told
+them, and then listed the tool's limitations. We analyze these notes in
+\cref{sec:casestudy}, and we checked every number in them against our
+dataset.
+
+\subsection{Our Own Check: Predictions from Prior Work}
+Before the full extraction run, we wrote down five predictions from the
+literature about outliers in Pythia-410M (\cref{tab:predictions}), then
+used the tool to test each one. This checks that the system shows what
+known results say it should, and where it does not, whether the difference
+is a finding or a bug. Our week-1 pilot had already encoded one of these
+predictions as a go/no-go check; we kept its outcome rather than tuning the
+check.
+
+% ---------------------------------------------------------------------------
+\section{Evaluation Results}
+\label{sec:results}
+
+\subsection{User Study}
+\paragraph{Task questions.}
+All participants answered all task questions correctly, both single-view
+and multi-view. Each view is understandable on its own, and the links
+between views are clear enough for participants to carry a selection from
+one view to the next, for example from a stripe in View B to its tokens in
+View D.
+
+\paragraph{Usefulness.}
+All participants said the tool would have helped with their past
+quantization work. Today they write their own scripts to get the
+information the views show. The tool does not tell them directly how to
+change a training run or a quantization method, but it removes much of
+that scripting and narrows down what they need to check.
+
+\paragraph{Gaps.}
+Participants named three missing capabilities. They cannot browse specific
+input sequences beyond the eight passages shown, and they cannot filter for
+specific tokens. The third is scale: models get much larger than
+Pythia-410M, and for models with many attention heads or for
+mixture-of-experts (MoE) models, a tool that shows full matrices becomes
+less useful.
+
+\paragraph{Their questions.}
+How the tool needs to change for other architectures, and whether it can
+work with vision or multimodal models.
+
+\subsection{Case Study}
+\label{sec:casestudy}
+\Cref{tab:casestudy} lists what the participant took from each view and
+what decision it supported. We summarize the session below.
+
+\begin{table*}[tb]
+  \caption{Case study: what each view told the participant, and the
+  decision it supported. Numbers checked against our dataset (step 143k
+  unless noted).}
+  \label{tab:casestudy}
+  \small
+  \begin{tabularx}{\linewidth}{@{}lXX@{}}
+    \toprule
+    \textbf{View} & \textbf{What the participant saw} & \textbf{What it
+    meant for the plan} \\
+    \midrule
+    A & Naive per-tensor W8A8 raises perplexity from 10.6 to 25.5 (ratio
+      2.40). The ratio stays at 1.006 or below through step 4k and reaches
+      1.26 at 50k. & The damage built up late in training; it is a property
+      of the trained model, not a bug in the setup. \\
+    E & Errors broken down by layer and hook in one pass. Weight-only error
+      is at most 1.0\% for every layer and hook. \hook{mlp\_down\_in} in
+      layers 3--7 and 19--23 reaches up to 63\% relative error, against a
+      median of 3.5\% over all 96 (layer, hook) pairs. & The problem is
+      entirely on the activation side and concentrated in a few hooks;
+      keep weights at INT8 everywhere. \\
+    B, C & A small, stable set of residual-stream channels, such as 278,
+      357, and 230, are outliers across many layers and grow steadily rather
+      than moving around. & Favors static, per-channel fixes (smoothing,
+      rotation, mixed-precision decomposition) over dynamic per-token
+      schemes. \\
+    D & Ordinary, common text triggers these channels, not rare tokens or
+      the first position. & A small, generic calibration set should capture
+      their range. \\
+    \bottomrule
+  \end{tabularx}
+\end{table*}
+
+\begin{table*}[tb]
+  \caption{Predictions from prior work, tested with the tool.}
+  \label{tab:predictions}
+  \small
+  \begin{tabularx}{\linewidth}{@{}p{4.2cm}p{2.6cm}Xl@{}}
+    \toprule
+    \textbf{Prediction} & \textbf{Source} & \textbf{What the tool showed} &
+    \textbf{Verdict} \\
+    \midrule
+    Outlier channels appear early in training &
+      \cite{he2024outlier, nrusimha2024mitigating} & \hook{qkv\_in} channel
+      357 (layer 8) crosses 6 between steps 1k and 2k; largest kurtosis
+      over layers is 2.9 at 5k, 31 at 10k, 145 at 30k (Views A, C) &
+      Confirmed \\
+    Outliers persist across residual-stream layers &
+      \cite{nrusimha2024mitigating} & Stripes in View B: channel 357 above
+      6 in 21 of 24 layers, channel 728 in 18 & Confirmed \\
+    Massive activations sit on the first token & \cite{sun2024massive} &
+      Channel 357 at step 10k, layer 8: position-0 mean Abs 14.8, every
+      other category 7.2 or less (View D) & Confirmed \\
+    Massive activations act like fixed biases & \cite{sun2024massive} & By
+      step 30k, channel 278 (layer 5) is about $-19$ on every token (View
+      D) & Confirmed \\
+    The MLP down-projection input stays free of outliers &
+      \cite{nrusimha2024mitigating} & \hook{mlp\_down\_in} reaches 110
+      (\hook{qkv\_in}: 65); its kurtosis reaches 721 at 143k; worst W8A8
+      error is \hook{mlp\_down\_in} layer 4, 0.627, with A8 0.627 and W8
+      0.009 (Views A, E) & Contradicted \\
+    \bottomrule
+  \end{tabularx}
+\end{table*}
+
+\paragraph{From one number to a plan.}
+The participant started from the headline result: naive per-tensor W8A8 on
+the final checkpoint raises perplexity from 10.6 to 25.5. They noted that
+the usual next step is slow manual bisection: keep one layer at full
+precision, re-run perplexity, and repeat. Instead, View A showed that the
+damage built up late in training, and View E broke the error down by layer
+and hook in one pass. The tooltip's split into activation-only and
+weight-only error showed that the problem is entirely on the activation
+side and concentrated in the \hook{mlp\_down\_in} inputs of two groups of
+layers. Views B and C showed which residual-stream channels are
+responsible and that they are stable over training, which favors static
+per-channel fixes. View D suggested that ordinary text is enough to
+calibrate them. In the participant's words, ``within minutes the engineer
+has a concrete plan'': per-channel INT8 weights everywhere, higher precision
+or finer-grained scales for the flagged hooks, and standard W8A8 for the
+rest.
+
+\paragraph{Checking the participant's reading.}
+The headline numbers are exact. Three readings needed qualification when we
+checked them against the data, which shows both what the tool makes easy
+and where it can mislead.
+\begin{itemize}
+  \item Of the flagged late layers, \hook{mlp\_down\_in} errors are 0.24 to
+        0.37 in layers 19, 20, 21, and 23, but only 0.09 in layer 22.
+  \item Channels 278 and 357 match the ``stable and growing'' reading: they
+        exceed 6 in 17 and 21 of 24 layers and grow slowly after step 10k
+        (278 from 17.8 to 26.7, 357 from 15.9 to 20.5). Channel 230 does
+        not: it exceeds 6 in only 6 layers, peaks in the last layer, and
+        jumps late, from 4.4 at step 30k to 65.2 at 143k.
+  \item ``Common text, not the first position'' holds for 278 and 230. At
+        layer 5, 278's mean Abs is 20.4 on frequent tokens and 10.3 on
+        position 0; at layer 20, 230's is 4.9 on frequent
+        tokens and 0.2 on position 0. Channel 357 is the opposite: at layer
+        8, position 0 averages 14.9 and newlines 4.0, against 2.8 or less
+        for every other category.
+\end{itemize}
+None of these changes the plan, since a generic calibration set contains
+first tokens and newlines too. They show, however, that an engineer
+generalizing from a few channels can over-read the views, which argues for
+summaries across all tracked channels (\cref{sec:reflection}).
+
+\paragraph{Limitations the participant named.}
+The tool simulates only one INT8 scheme, so it cannot test whether a fix
+works. It measures local error per layer and leaves out how errors build up
+across layers, apart from the end-to-end perplexity ratio. And the
+training-step axis mostly matters to people who train models, not to
+someone quantizing a finished checkpoint.
+
+\subsection{Predictions from Prior Work}
+\Cref{tab:predictions} shows the five predictions and what the tool
+showed. Four held. The one that failed is the one that matters most for
+quantization.
+
+
+\paragraph{Outliers arrive long before they cost accuracy.}
+Putting the views together gives a timeline. \hook{qkv\_in} kurtosis rises
+from 1.5 at step 4k to 31 at 10k and 145 at 30k, and peaks at 197 around
+50k. Over the same period the perplexity ratio stays at 1.15 or below until
+30k. The cost climbs late, to 1.75 at 100k and 2.40 at 143k, together with
+\hook{mlp\_down\_in} kurtosis (360 at 100k, 721 at 143k). The
+residual-stream outliers that prior work focuses on appear first, but the
+expensive ones are the late down-projection outliers. This is a
+correlation we observed in one model, not a causal test.
+
+\subsection{Implications}
+\begin{itemize}
+  \item \textbf{The linked design works.} All participants answered
+        multi-view questions, and the case study used every view in
+        sequence. The value comes from moving between levels, not from any
+        single view.
+  \item \textbf{The tool narrows the search; it does not give the answer.}
+        Participants and the case study agree: the tool replaces scripts and
+        manual bisection and points to where a fix is needed, but the user
+        still chooses and tests the fix.
+  \item \textbf{Activation error dominates.} In Pythia-410M, W8 error is at
+        most about 1\% everywhere; nearly all INT8 damage comes from
+        activations, and most of it from \hook{mlp\_down\_in}. Tools and
+        fixes that focus only on the residual stream miss the largest
+        source.
+  \item \textbf{The training axis serves two audiences.} For people who
+        train models it shows when to intervene; for people quantizing a
+        finished model it is mostly context. The final-step views carried
+        the case study.
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{Reflection and Future Work}
+\label{sec:reflection}
+
+\paragraph{Lessons learned.}
+\begin{itemize}
+  \item \textbf{Look at real data early.} Our week-1 pilot on three
+        checkpoints caught the \hook{mlp\_down\_in} result before any view
+        existed, and it became our main finding.
+  \item \textbf{Treat a failed check as a finding.} Tuning the pilot check
+        to pass would have hidden the most useful result for quantization.
+  \item \textbf{Readability is most of the polish.} Our final round of
+        changes was mostly about text size, labels, and visual noise, not
+        missing features. The orange outlines in View B showed us that more
+        highlighting can carry less information.
+  \item \textbf{A shared data contract lets two people work in parallel.}
+        The mock generator wrote the same files as the real pipeline, so
+        both of us built views from week one.
+  \item \textbf{Ask users to do real work.} The task questions confirmed
+        usability, but only the case study showed how an engineer would
+        reason with the views, including where they over-generalize.
+\end{itemize}
+
+\paragraph{Limitations.}
+\begin{itemize}
+  \item \textbf{One model.} All results are for Pythia-410M; the
+        \hook{mlp\_down\_in} finding may not hold at other sizes.
+  \item \textbf{Limited token data.} Token-level data exists for 16 tracked
+        channels, two hooks, and eight displayed passages.
+  \item \textbf{One simulated scheme.} W8A8 with per-tensor activation and
+        per-channel weight scales, simulated in floating point; we cannot
+        test fixes or make claims about speed.
+  \item \textbf{Local error.} Per-layer error does not show how errors
+        accumulate across layers, apart from the perplexity ratio.
+  \item \textbf{Small, informal evaluation.} Six user-study
+        participants and one case-study participant from our own lab,
+        without timing or a baseline condition.
+\end{itemize}
+
+\paragraph{Future work.}
+\begin{itemize}
+  \item \textbf{Test fixes in the tool.} Add per-token, per-channel, and
+        SmoothQuant-style schemes to View E, so a user can check a plan like
+        the case study's without leaving the tool.
+  \item \textbf{Browse and filter.} Search and filter input sequences and
+        tokens, and show summaries across all tracked channels to guard
+        against over-generalizing from one.
+  \item \textbf{Scale.} For large, many-head, and MoE models, replace full
+        matrices with search, ranking, and aggregate summaries.
+  \item \textbf{Other models.} A second Pythia size to test the
+        \hook{mlp\_down\_in} result, then other architectures and vision or
+        multimodal models, which mainly needs per-architecture hook names.
+  \item \textbf{Error propagation.} Show how quantization error builds up
+        across layers, not only per layer.
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{Source Code}
+\label{sec:code}
+The complete source code is at \repo{} and in the submitted ZIP file. With
+\texttt{uv} installed and the dataset unpacked under
+\texttt{visualization/data/pythia-410m/} (see the README), \texttt{uv run oee
+serve} starts the app at \url{http://localhost:8000}. \texttt{uv run oee
+mock} generates a synthetic dataset, \texttt{uv run oee validate} checks a
+dataset against the contract, and \texttt{uv run oee run} reruns the full
+extraction on a GPU.
+
+\section*{AI Use}
+We used Claude (through Claude Code) throughout the project, including for
+drafting code, slides, and this report; every number in this report was
+checked against the dataset. Each of us submits our own AI interaction logs
+with this report.
+
+% ---------------------------------------------------------------------------
+% References are inline (no .bib file to track). VIS style: sorted
+% alphabetically by first author's last name.
+\begin{thebibliography}{4}
+
+\bibitem{biderman2023pythia}
+S.~Biderman, H.~Schoelkopf, Q.~Anthony, et~al.
+\newblock Pythia: A suite for analyzing large language models across training
+  and scaling.
+\newblock In \emph{Proc.\ ICML}, 2023. arXiv:2304.01373.
+
+\bibitem{he2024outlier}
+B.~He et~al.
+\newblock Understanding and minimising outlier features in transformer
+  training.
+\newblock In \emph{Proc.\ NeurIPS}, 2024. arXiv:2405.19279.
+
+\bibitem{nrusimha2024mitigating}
+A.~Nrusimha et~al.
+\newblock Mitigating the impact of outlier channels for language model
+  quantization with activation regularization.
+\newblock arXiv:2404.03605, 2024.
+
+\bibitem{sun2024massive}
+M.~Sun, X.~Chen, J.~Z. Kolter, and Z.~Liu.
+\newblock Massive activations in large language models.
+\newblock In \emph{Proc.\ COLM}, 2024.
+
+\end{thebibliography}
+
+\end{document}
